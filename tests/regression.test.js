@@ -199,7 +199,7 @@ test('password reset handles rejected session and password update requests', asy
 test('authentication callback reports network failures instead of remaining on loading screen', async () => {
   const callback = await readFile(new URL('../src/lib/auth/callback/+page.svelte', import.meta.url), 'utf8');
   assert.match(callback, /catch \(callbackError\)[\s\S]*?Could not complete confirmation/);
-  assert.match(callback, /error = 'Missing authentication code\. Request a new confirmation email and try again\.'/);
+  assert.match(callback, /This confirmation link is invalid or has expired/);
 });
 
 test('signup confirmation instructions are announced as a status, not an error', async () => {
@@ -212,4 +212,12 @@ test('local Supabase auth redirect allowlist includes the actual Vite developmen
   const config = await readFile(new URL('../supabase/config.toml', import.meta.url), 'utf8');
   assert.match(config, /site_url = "http:\/\/localhost:5173"/);
   assert.match(config, /additional_redirect_urls = \["http:\/\/localhost:5173", "http:\/\/127\.0\.0\.1:5173"/);
+});
+
+
+test('browser callback delegates PKCE exchange to client initialization', async () => {
+  const callback = await readFile(new URL('../src/lib/auth/callback/+page.svelte', import.meta.url), 'utf8');
+  assert.doesNotMatch(callback, /\.exchangeCodeForSession\(/);
+  assert.match(callback, /supabase\.auth\.getSession\(\)/);
+  assert.match(callback, /supabase\.auth\.getUser\(\)/);
 });
