@@ -9,25 +9,22 @@
   onMount(async () => {
     try {
       const params = new URLSearchParams(window.location.search);
-      const code = params.get('code');
-      const next = params.get('next') || '/onboarding';
+      // The browser client owns PKCE URL processing. Do not exchange the
+      // same single-use authorization code again after initialization.
+      if (params.has('error') || params.has('error_code')) {
+        throw new Error('Invalid or expired confirmation link.');
+      }
 
-      if (!code) {
-        error = 'Missing authentication code. Request a new confirmation email and try again.';
+      const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
+      if (sessionError || !sessionData.session) {
+        error = 'This confirmation link is invalid or has expired. Log in or request a new confirmation email.';
         loading = false;
         return;
       }
 
-      const { error: exchangeError } = await supabase.auth.exchangeCodeForSession(code);
-      if (exchangeError) {
-        error = exchangeError.message || 'This confirmation link is invalid or has expired.';
-        loading = false;
-        return;
-      }
-
-      const safeNext = next.startsWith('/') && !next.startsWith('//') ? next : '/onboarding';
       const { data: authData, error: userError } = await supabase.auth.getUser();
-      if (userError) throw userError;
+      if (userError || !authData.user) throw userError || new Error('Missing authenticated user.');
+      const safeNext = '/onboarding';
 
       if (authData.user) {
         const { data: savedSports, error: sportsError } = await supabase
