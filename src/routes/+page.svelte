@@ -1,14 +1,14 @@
 <script>
-  import EventCard from '$lib/components/EventCard.svelte';
-  import EventDetailsGrid from '$lib/components/EventDetailsGrid.svelte';
-  import EventPlayersPanel from '$lib/components/EventPlayersPanel.svelte';
-  import { loadEventMessages, sendEventMessage, mergeChatMessage } from '$lib/data/chat.js';
-  import BottomNav from '$lib/components/BottomNav.svelte';
-  import Icon from '$lib/components/Icon.svelte';
-  import { loadGameCatalog } from '$lib/data/catalog.js';
-  import { loadEsportsGames } from '$lib/data/esports.js';
-  import { EMPTY_STATS, loadUserStats, loadPlayerStats } from '$lib/data/stats.js';
-  import { getSession, signOut, onAuthStateChange } from '$lib/auth/session.js';
+  import EventCard from '#lib/components/EventCard.svelte';
+  import EventDetailsGrid from '#lib/components/EventDetailsGrid.svelte';
+  import EventPlayersPanel from '#lib/components/EventPlayersPanel.svelte';
+  import { loadEventMessages, sendEventMessage, mergeChatMessage } from '#lib/data/chat.js';
+  import BottomNav from '#lib/components/BottomNav.svelte';
+  import Icon from '#lib/components/Icon.svelte';
+  import { loadGameCatalog } from '#lib/data/catalog.js';
+  import { loadEsportsGames } from '#lib/data/esports.js';
+  import { EMPTY_STATS, loadUserStats, loadPlayerStats } from '#lib/data/stats.js';
+  import { getSession, signOut, onAuthStateChange } from '#lib/auth/session.js';
   import {
     DEFAULT_PROFILE,
     loadUserProfile,
@@ -18,7 +18,7 @@
     saveUserSettings,
     saveAccountProfile,
     normalizeProfileHandle
-  } from '$lib/data/profile.js';
+  } from '#lib/data/profile.js';
   import {
     loadSportEvents,
     loadUserEvents,
@@ -31,22 +31,22 @@
     updateEsportsEvent,
     setEventStatus,
     decideEventJoinRequest
-  } from '$lib/data/events.js';
+  } from '#lib/data/events.js';
   import {
     loadFriends,
     sendFriendRequest as sendFriendRequestToDb,
     respondFriendRequest,
     removeFriend as removeFriendFromDb
-  } from '$lib/data/friends.js';
-  import { loadRatingPlayers, submitPlayerRating, markHostRatingsComplete } from '$lib/data/ratings.js';
+  } from '#lib/data/friends.js';
+  import { loadRatingPlayers, submitPlayerRating, markHostRatingsComplete } from '#lib/data/ratings.js';
   import {
     loadNotifications,
     markNotificationRead as markNotificationReadInDb,
     markAllNotificationsRead as markAllNotificationsReadInDb,
     subscribeToNotifications
-  } from '$lib/data/notifications.js';
-  import { subscribeToHuddlRealtime, subscribeToEventMessages } from '$lib/data/realtime.js';
-  import { supabase } from '$lib/supabase/client.js';
+  } from '#lib/data/notifications.js';
+  import { subscribeToHuddlRealtime, subscribeToEventMessages } from '#lib/data/realtime.js';
+  import { supabase } from '#lib/supabase/client.js';
   import { onDestroy, onMount } from 'svelte';
   import { backOut, cubicIn } from 'svelte/easing';
   import { fade, fly, scale, slide } from 'svelte/transition';

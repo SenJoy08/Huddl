@@ -1,4 +1,4 @@
-import { supabase } from '$lib/supabase/client.js';
+import { supabase } from '#lib/supabase/client.js';
 
 /**
  * Generic Postgres Changes payload used by Huddl subscriptions.

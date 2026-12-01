@@ -1,4 +1,4 @@
-import { supabase } from '$lib/supabase/client.js';
+import { supabase } from '#lib/supabase/client.js';
 
 /** @typedef {{ id: string, name: string, handle: string, sports: string, status: string, color: string }} HuddlFriend */
 /** @typedef {{ id: string, name: string, handle: string, sports: string, color: string }} FriendCandidate */

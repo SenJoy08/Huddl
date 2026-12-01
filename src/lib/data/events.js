@@ -1,4 +1,4 @@
-import { supabase } from '$lib/supabase/client.js';
+import { supabase } from '#lib/supabase/client.js';
 
 /** @typedef {{ event_id: string, user_id: string, role: string }} EventMemberRow */
 /** @typedef {{ id: string, event_id: string, user_id: string, status: string }} EventRequestRow */

@@ -62,7 +62,7 @@ This was a static source review. A full SvelteKit type check, production build, 
 
 - JavaScript syntax: 15 `.js` files checked; zero syntax errors.
 - Svelte embedded scripts: 11 script blocks across 12 `.svelte` files checked by extracting their JavaScript and running `node --check`; zero syntax errors.
-- Local import resolution: 38 relative/`$lib` imports checked; zero unresolved local imports.
+- Local import resolution: 38 relative/`#lib` imports checked; zero unresolved local imports.
 - Secret scan of the exported project source: no concrete secret key/token patterns found; `.env.example` was the only environment-style file present. This is not a substitute for scanning the full Git commit history.
 - `npm run check`: **not passed / unable to run** because `svelte-kit` was not installed in the partial local `node_modules` directory.
 - `npm run build`: **not passed / unable to run** because `vite` was not installed in the partial local `node_modules` directory.

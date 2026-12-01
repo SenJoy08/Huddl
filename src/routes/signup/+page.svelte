@@ -1,8 +1,8 @@
 <script>
   import { goto } from '$app/navigation';
   import { onMount } from 'svelte';
-  import AuthShell from '$lib/components/AuthShell.svelte';
-  import { getSession, signUp } from '$lib/auth/session.js';
+  import AuthShell from '#lib/components/AuthShell.svelte';
+  import { getSession, signUp } from '#lib/auth/session.js';
 
   let name = '';
   let email = '';

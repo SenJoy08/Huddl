@@ -1,8 +1,5 @@
 import { createBrowserClient } from "@supabase/ssr";
-import {
-  PUBLIC_SUPABASE_URL,
-  PUBLIC_SUPABASE_PUBLISHABLE_KEY,
-} from "$env/static/public";
+import { PUBLIC_SUPABASE_URL, PUBLIC_SUPABASE_PUBLISHABLE_KEY } from "$app/env/public";
 
 if (!PUBLIC_SUPABASE_URL || !PUBLIC_SUPABASE_PUBLISHABLE_KEY) {
   throw new Error(

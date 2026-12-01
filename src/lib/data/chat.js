@@ -1,4 +1,4 @@
-import { supabase } from '$lib/supabase/client.js';
+import { supabase } from '#lib/supabase/client.js';
 import { formatChatTime, mergeChatMessage } from './chat-message-utils.js';
 
 /** @typedef {{ id: string, eventId: string, senderId: string, sender: string, text: string, time: string, createdAt: string, mine: boolean }} HuddlChatMessage */

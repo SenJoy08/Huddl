@@ -1,7 +1,7 @@
 <script>
   import { goto } from '$app/navigation';
   import { onMount } from 'svelte';
-  import { supabase } from '$lib/supabase/client.js';
+  import { supabase } from '#lib/supabase/client.js';
 
   let error = '';
   let loading = true;

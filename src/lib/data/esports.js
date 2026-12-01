@@ -1,4 +1,4 @@
-import { supabase } from '$lib/supabase/client.js';
+import { supabase } from '#lib/supabase/client.js';
 
 /** @typedef {{ id: string, slug: string, name: string, platform?: string | null }} EsportsGame */
 

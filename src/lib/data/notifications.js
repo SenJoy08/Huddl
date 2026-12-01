@@ -1,4 +1,4 @@
-import { supabase } from '$lib/supabase/client.js';
+import { supabase } from '#lib/supabase/client.js';
 
 /** @typedef {{ id: string, type: string, eventId?: string | null, friendRequestId?: string | null, message: string, time: string, createdAt: string, unread: boolean }} HuddlNotification */
 

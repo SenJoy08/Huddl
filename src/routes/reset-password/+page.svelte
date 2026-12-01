@@ -1,8 +1,8 @@
 <script>
   import { goto } from '$app/navigation';
   import { onDestroy, onMount } from 'svelte';
-  import AuthShell from '$lib/components/AuthShell.svelte';
-  import { getSession, onAuthStateChange, updatePassword } from '$lib/auth/session.js';
+  import AuthShell from '#lib/components/AuthShell.svelte';
+  import { getSession, onAuthStateChange, updatePassword } from '#lib/auth/session.js';
 
   let password = '';
   let confirmPassword = '';

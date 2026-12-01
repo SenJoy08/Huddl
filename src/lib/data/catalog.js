@@ -1,4 +1,4 @@
-import { supabase } from '$lib/supabase/client.js';
+import { supabase } from '#lib/supabase/client.js';
 
 /** @returns {Promise<{sports: string[], skillLevels: string[]}>} */
 export async function loadGameCatalog() {

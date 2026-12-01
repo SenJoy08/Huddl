@@ -1,12 +1,12 @@
 <script>
   import { goto } from '$app/navigation';
   import { onMount } from 'svelte';
-  import AuthShell from '$lib/components/AuthShell.svelte';
+  import AuthShell from '#lib/components/AuthShell.svelte';
   import {
     getSession,
     signIn,
     resetPassword
-  } from '$lib/auth/session.js';
+  } from '#lib/auth/session.js';
 
   let email = '';
   let password = '';

@@ -1,11 +1,11 @@
 <script>
   import { goto } from '$app/navigation';
   import { onMount } from 'svelte';
-  import AuthShell from '$lib/components/AuthShell.svelte';
-  import { getSession, signOut } from '$lib/auth/session.js';
-  import { supabase } from '$lib/supabase/client.js';
-  import { saveProfileSports } from '$lib/data/profile.js';
-  import { mapProfileSports } from '$lib/onboarding/profile-sports.js';
+  import AuthShell from '#lib/components/AuthShell.svelte';
+  import { getSession, signOut } from '#lib/auth/session.js';
+  import { supabase } from '#lib/supabase/client.js';
+  import { saveProfileSports } from '#lib/data/profile.js';
+  import { mapProfileSports } from '#lib/onboarding/profile-sports.js';
 
   const sports = ['Football', 'Volleyball', 'Tennis', 'Basketball', 'Badminton', 'Chess', 'Pool', 'Table Tennis', 'Cricket', 'Futsal', 'Squash', 'Box Cricket'];
   const levels = ['Beginner', 'Amateur', 'Intermediate', 'Seasoned', 'Professional'];
