@@ -12,12 +12,12 @@
       // The browser client owns PKCE URL processing. Do not exchange the
       // same single-use authorization code again after initialization.
       if (params.has('error') || params.has('error_code')) {
-        throw new Error('Invalid or expired confirmation link.');
+        throw new Error('Sign-in was cancelled or the confirmation link is invalid.');
       }
 
       const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
       if (sessionError || !sessionData.session) {
-        error = 'This confirmation link is invalid or has expired. Log in or request a new confirmation email.';
+        error = 'This confirmation link is invalid or has expired, or sign-in did not complete. Return to login and try again.';
         loading = false;
         return;
       }
@@ -44,25 +44,25 @@
       goto(safeNext);
     } catch (callbackError) {
       console.error('Authentication callback failed:', callbackError);
-      error = 'Could not complete confirmation. Check your connection and try the link again.';
+      error = 'Could not complete confirmation or sign-in. Return to login and try again.';
       loading = false;
     }
   });
 </script>
 
 <svelte:head>
-  <title>Confirming account · Huddl</title>
+  <title>Authenticating · Huddl</title>
 </svelte:head>
 
 <div class="page">
   {#if loading}
     <div class="card">
-      <strong>Confirming your account…</strong>
+      <strong>Completing sign-in…</strong>
       <span>Please wait.</span>
     </div>
   {:else}
     <div class="card">
-      <strong>Could not complete confirmation</strong>
+      <strong>Could not complete sign-in</strong>
       <span>{error}</span>
       <a href="/login">Back to login</a>
     </div>

@@ -221,3 +221,16 @@ test('browser callback delegates PKCE exchange to client initialization', async 
   assert.match(callback, /supabase\.auth\.getSession\(\)/);
   assert.match(callback, /supabase\.auth\.getUser\(\)/);
 });
+
+ test('Google OAuth uses the existing callback and is available on both auth pages', async () => {
+  const session = await readFile(new URL('../src/lib/auth/session.js', import.meta.url), 'utf8');
+  assert.match(session, /signInWithOAuth\(\{/);
+  assert.match(session, /provider: 'google'/);
+  assert.ok(session.includes('${window.location.origin}/auth/callback'));
+  for (const route of ['login', 'signup']) {
+    const page = await readFile(new URL('../src/routes/' + route + '/+page.svelte', import.meta.url), 'utf8');
+    assert.ok(page.includes('Continue with Google'));
+    assert.ok(page.includes('await signInWithGoogle()'));
+    assert.ok(page.includes('disabled={loading || googleLoading}'));
+  }
+});

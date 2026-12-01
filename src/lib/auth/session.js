@@ -85,3 +85,11 @@ export async function updatePassword(password) {
 export function onAuthStateChange(callback) {
   return supabase.auth.onAuthStateChange(callback);
 }
+
+/** Start Google OAuth using the existing browser-managed PKCE callback. */
+export async function signInWithGoogle() {
+  return await supabase.auth.signInWithOAuth({
+    provider: 'google',
+    options: { redirectTo: `${window.location.origin}/auth/callback` },
+  });
+}
