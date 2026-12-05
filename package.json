@@ -1,29 +1,35 @@
 {
-  "name": "huddl",
+  "name": "huddl-v2",
   "private": true,
-  "version": "0.1.0",
+  "version": "2.0.0",
   "type": "module",
   "scripts": {
     "dev": "vite dev",
     "build": "vite build",
     "preview": "vite preview",
+    "test": "node --test",
     "check": "svelte-kit sync && svelte-check --tsconfig ./jsconfig.json",
     "prepare": "svelte-kit sync"
   },
   "devDependencies": {
-    "@sveltejs/adapter-auto": "4.0.0",
-    "@sveltejs/kit": "2.70.3",
-    "@sveltejs/vite-plugin-svelte": "5.1.1",
+    "@sveltejs/adapter-auto": "9.0.0",
+    "@sveltejs/kit": "3.4.1",
+    "@sveltejs/vite-plugin-svelte": "7.3.2",
     "svelte": "5.57.1",
     "svelte-check": "4.7.6",
-    "typescript": "5.9.3",
-    "vite": "6.4.3"
+    "typescript": "6.0.3",
+    "vite": "8.4.0"
   },
   "dependencies": {
+    "@opentelemetry/api": "1.10.0",
     "@supabase/ssr": "0.12.7",
     "@supabase/supabase-js": "2.117.2"
   },
   "engines": {
-    "node": "22.x"
+    "node": "24.x"
+  },
+  "imports": {
+    "#lib": "./src/lib/index.js",
+    "#lib/*": "./src/lib/*"
   }
 }
