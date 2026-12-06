@@ -1,4 +1,6 @@
-import { supabase } from '$lib/supabase/client.js';
+import { supabase } from '#lib/supabase/client.js';
+import { normalizeProfileHandle } from './profile-handle.js';
+export { normalizeProfileHandle };
 
 /**
  * @typedef {{
@@ -8,6 +10,7 @@ import { supabase } from '$lib/supabase/client.js';
  *   sports: string[],
  *   skills: string[],
  *   phone: string,
+ *   sportsSetupComplete?: boolean,
  *   settings: {
  *     showContact: boolean,
  *     eventNotifications: boolean,
@@ -166,6 +169,7 @@ export async function loadUserProfile(userId) {
     sports: sportNames,
     skills: skillNames,
     phone: contactResult.data?.phone ?? '',
+    sportsSetupComplete: contactResult.data?.sports_setup_complete ?? profileSports.length > 0,
     settings: {
       showContact: contactResult.data?.contact_visibility !== 'nobody',
       eventNotifications: notificationPreferences?.event_updates ?? true,
@@ -177,7 +181,12 @@ export async function loadUserProfile(userId) {
 
 /** @param {string} userId @param {{name:string,handle:string,bio:string}} values */
 export async function saveProfileBasics(userId, values) {
-  const handle = values.handle.trim();
+  let handle;
+  try {
+    handle = normalizeProfileHandle(values.handle);
+  } catch (error) {
+    return { error };
+  }
 
   if (handle) {
     const { data: conflictingProfile, error: handleLookupError } = await supabase
@@ -191,68 +200,57 @@ export async function saveProfileBasics(userId, values) {
     if (conflictingProfile) return { error: new Error('That handle is already taken.') };
   }
 
-  const { error } = await supabase
+  const { data, error } = await supabase
     .from('profiles')
     .update({
       display_name: values.name,
       handle,
       bio: values.bio
     })
-    .eq('id', userId);
+    .eq('id', userId)
+    .select('id')
+    .maybeSingle();
 
+  if (error) return { error };
+  if (!data) return { error: new Error('Your profile could not be found. Refresh the app and sign in again.') };
+  return { error: null, handle };
+}
+
+/** @param {string[]} sports @param {Record<string,string>} skills */
+function sportPreferences(sports, skills) {
+  return sports.map((sport) => ({ sport, skill: skills[sport] ?? 'Intermediate' }));
+}
+
+/** @param {string[]} sports @param {Record<string,string>} skills */
+export async function saveProfileSports(sports, skills) {
+  const { error } = await supabase.rpc('save_profile_sports', {
+    p_preferences: sportPreferences(sports, skills)
+  });
   return { error };
 }
 
-/** @param {string} userId @param {string[]} sports @param {Record<string,string>} skills */
-export async function saveProfileSports(userId, sports, skills) {
-  const { data: sportRows, error: sportError } = await supabase
-    .from('sports')
-    .select('id, name')
-    .in('name', sports);
-  if (sportError) return { error: sportError };
-
-  const skillNames = sports.map((sport) => skills[sport] ?? 'Intermediate');
-  const { data: skillRows, error: skillError } = await supabase
-    .from('skill_levels')
-    .select('code, name')
-    .in('name', skillNames);
-  if (skillError) return { error: skillError };
-
-  const sportIdByName = new Map((sportRows ?? []).map((row) => [row.name, row.id]));
-  const skillCodeByName = new Map((skillRows ?? []).map((row) => [row.name, row.code]));
-  const rows = sports.map((sport) => ({
-    profile_id: userId,
-    sport_id: sportIdByName.get(sport),
-    skill_level_code: skillCodeByName.get(skills[sport] ?? 'Intermediate')
-  }));
-
-  if (rows.some((row) => !row.sport_id || !row.skill_level_code)) {
-    return { error: new Error('Could not match one or more sports or skill levels.') };
-  }
-
-  const { error: deleteError } = await supabase
-    .from('profile_sports')
-    .delete()
-    .eq('profile_id', userId);
-  if (deleteError) return { error: deleteError };
-
-  const { error: insertError } = await supabase.from('profile_sports').insert(rows);
-  return { error: insertError };
+/** @param {string[]} sports @param {Record<string,string>} skills */
+export async function completeOnboarding(sports, skills) {
+  const { error } = await supabase.rpc('complete_onboarding', {
+    p_preferences: sportPreferences(sports, skills)
+  });
+  return { error };
 }
 
-/** @param {string} userId @param {{eventNotifications:boolean,friendNotifications:boolean,ratingNotifications:boolean}} values */
-export async function saveNotificationPreferences(userId, values) {
-  const { error } = await supabase
-    .from('notification_preferences')
-    .upsert(
-      {
-        user_id: userId,
-        event_updates: values.eventNotifications,
-        friend_updates: values.friendNotifications,
-        rating_reminders: values.ratingNotifications
-      },
-      { onConflict: 'user_id' }
-    );
+/**
+ * Save notification preferences and contact visibility in one database
+ * transaction. The database derives the target user from auth.uid().
+ * @param {{eventNotifications:boolean,friendNotifications:boolean,ratingNotifications:boolean,showContact:boolean}} values
+ * @returns {Promise<{error: Error | null}>}
+ */
+export async function saveUserSettings(values) {
+  const { error } = await supabase.rpc('save_user_settings', {
+    p_event_updates: values.eventNotifications,
+    p_friend_updates: values.friendNotifications,
+    p_rating_reminders: values.ratingNotifications,
+    p_contact_visible: values.showContact
+  });
+
   return { error };
 }
 
@@ -264,6 +262,6 @@ export async function saveAccountProfile(userId, values) {
       ? { contact_visibility: values.contactVisible ? 'friends' : 'nobody' }
       : {})
   };
-  const { error } = await supabase.from('profiles').update(payload).eq('id', userId);
-  return error;
+  const { data, error } = await supabase.from('profiles').update(payload).eq('id', userId).select('id').maybeSingle();
+  return error ?? (data ? null : new Error('Your profile could not be found. Refresh the app and sign in again.'));
 }

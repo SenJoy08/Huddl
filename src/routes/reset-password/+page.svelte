@@ -1,49 +1,42 @@
 <script>
   import { goto } from '$app/navigation';
-  import { onDestroy, onMount } from 'svelte';
-  import AuthShell from '$lib/components/AuthShell.svelte';
-  import { getSession, onAuthStateChange, updatePassword } from '$lib/auth/session.js';
+  import { onMount } from 'svelte';
+  import AuthShell from '#lib/components/AuthShell.svelte';
+  import { getSession } from '#lib/auth/session.js';
+  import { redeemRecoveryLink } from '#lib/auth/recovery.js';
+  import { supabase, updateRecoveryPassword } from '#lib/supabase/client.js';
 
   let password = '';
   let confirmPassword = '';
   let error = '';
   let loading = false;
   let checkingSession = true;
-  let canReset = false;
+  /** @type {import('@supabase/supabase-js').Session | null} */
+  let recoverySession = null;
   let showPassword = false;
   let showConfirmPassword = false;
   let success = false;
-  /** @type {{ data: { subscription: { unsubscribe: () => void } } } | null} */
-  let subscription = null;
 
   onMount(async () => {
-    subscription = onAuthStateChange((event, session) => {
-      if (event === 'PASSWORD_RECOVERY' && session) {
-        canReset = true;
-        checkingSession = false;
-      } else if (session && checkingSession) {
-        canReset = true;
-        checkingSession = false;
+    try {
+      recoverySession = await redeemRecoveryLink(supabase.auth, new URL(window.location.href));
+      window.history.replaceState(window.history.state, '', window.location.pathname);
+      if (!recoverySession) {
+        error = 'This password reset link is invalid or has expired.';
       }
-    });
-
-    const session = await getSession();
-    if (session) {
-      canReset = true;
-    } else {
-      error = 'This password reset link is invalid or has expired.';
+    } catch (sessionError) {
+      console.error('Password reset session check failed:', sessionError);
+      error = 'Could not verify this reset link. Request a new password reset email and try again.';
+    } finally {
+      checkingSession = false;
     }
-    checkingSession = false;
-  });
-
-  onDestroy(() => {
-    subscription?.data?.subscription?.unsubscribe?.();
   });
 
   async function savePassword() {
+    if (loading) return;
     error = '';
 
-    if (!canReset) {
+    if (!recoverySession) {
       error = 'This password reset link is invalid or has expired.';
       return;
     }
@@ -59,17 +52,27 @@
     }
 
     loading = true;
-    const { error: passwordError } = await updatePassword(password);
-    loading = false;
+    try {
+      const currentSession = await getSession();
+      if (currentSession?.user.id !== recoverySession.user.id) {
+        recoverySession = null;
+        return;
+      }
+      const { error: passwordError } = await updateRecoveryPassword(currentSession, password);
+      if (passwordError) {
+        error = passwordError.message || 'Could not update your password.';
+        return;
+      }
 
-    if (passwordError) {
-      error = passwordError.message || 'Could not update your password.';
-      return;
+      success = true;
+      password = '';
+      confirmPassword = '';
+    } catch (passwordError) {
+      console.error('Password update failed:', passwordError);
+      error = 'Could not update your password right now. Check your connection and try again.';
+    } finally {
+      loading = false;
     }
-
-    success = true;
-    password = '';
-    confirmPassword = '';
   }
 </script>
 
@@ -83,7 +86,7 @@
       Continue to Huddl
     </button>
   </AuthShell>
-{:else if canReset}
+{:else if recoverySession}
   <AuthShell eyebrow="RESET PASSWORD" title="Choose a new password." subtitle="Use a new password you will remember. It must be at least 6 characters.">
     <form class="form" onsubmit={(event) => { event.preventDefault(); savePassword(); }}>
       <label>New password

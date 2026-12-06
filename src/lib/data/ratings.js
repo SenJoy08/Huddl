@@ -1,4 +1,4 @@
-import { supabase } from '$lib/supabase/client.js';
+import { supabase } from '#lib/supabase/client.js';
 
 /**
  * @typedef {{
@@ -21,12 +21,12 @@ import { supabase } from '$lib/supabase/client.js';
  * @returns {Promise<RatingPlayer[]>}
  */
 export async function loadRatingPlayers(eventId, userId) {
-  const [memberResult, ratingResult] = await Promise.all([
+  const [eventResult, memberResult, ratingResult] = await Promise.all([
+    supabase.rpc('get_event_rating_context', { p_event_id: eventId }),
     supabase
       .from('event_members')
       .select('user_id, role')
-      .eq('event_id', eventId)
-      .neq('user_id', userId),
+      .eq('event_id', eventId),
     supabase
       .from('ratings')
       .select('ratee_id, score, showed_up, skill_match, note')
@@ -34,10 +34,18 @@ export async function loadRatingPlayers(eventId, userId) {
       .eq('rater_id', userId)
   ]);
 
-  const firstError = memberResult.error ?? ratingResult.error;
+  const firstError = eventResult.error ?? memberResult.error ?? ratingResult.error;
   if (firstError) throw firstError;
+  const eventContext = eventResult.data?.[0];
+  if (!eventContext) throw new Error('Only participants can rate a completed event.');
+  if (eventContext.status !== 'completed') throw new Error('Ratings are available after the event is completed.');
 
-  const memberRows = memberResult.data ?? [];
+  const allMembers = memberResult.data ?? [];
+  if (!allMembers.some((member) => member.user_id === userId)) {
+    throw new Error('Only event participants can rate players.');
+  }
+  const isHost = eventContext.host_id === userId;
+  const memberRows = allMembers.filter((member) => member.user_id !== userId);
   if (!memberRows.length) return [];
 
   const playerIds = memberRows.map((row) => row.user_id);
@@ -65,48 +73,24 @@ export async function loadRatingPlayers(eventId, userId) {
       showedUp: existing?.showed_up ?? true,
       skillMatch: existing?.skill_match ?? true,
       note: existing?.note ?? '',
-      // The current rating flow is host-only, so the caller may mark attendance.
-      canMarkAttendance: true
+      // Participants can submit stars; attendance and skill-match are host-only.
+      canMarkAttendance: isHost
     };
   });
 }
 
-/**
- * Persist one player's post-game rating.
- * @param {{eventId:string, playerId:string, stars:number, showedUp:boolean, skillMatch:boolean|null, note?:string}} rating
- */
-export async function submitPlayerRating(rating) {
-  const score = rating.showedUp ? Math.trunc(Number(rating.stars)) : null;
-  const skillMatch = rating.showedUp ? rating.skillMatch : null;
-
-  const { data, error } = await supabase.rpc('submit_rating', {
-    p_event_id: rating.eventId,
-    p_ratee_id: rating.playerId,
-    p_score: score,
-    p_showed_up: rating.showedUp,
-    p_skill_match: skillMatch,
-    p_note: rating.note?.trim() || null
+/** @param {string} eventId @param {{playerId: string, stars: number, showedUp: boolean, skillMatch: boolean | null, note: string}[]} ratings */
+export async function submitEventRatings(eventId, ratings) {
+  const { data, error } = await supabase.rpc('submit_event_ratings', {
+    p_event_id: eventId,
+    p_ratings: ratings.map(({ playerId, stars, showedUp, skillMatch, note }) => ({
+      ratee_id: playerId,
+      score: showedUp ? stars : null,
+      showed_up: showedUp,
+      skill_match: showedUp ? skillMatch : null,
+      note: note.trim() || null
+    }))
   });
-
   if (error) throw error;
-  return data;
-}
-
-
-/**
- * Persist that the event host has completed the post-game rating step.
- * The database RLS policy ensures only the event host can update this field.
- * @param {string} eventId
- * @returns {Promise<void>}
- */
-export async function markHostRatingsComplete(eventId) {
-  const { data, error } = await supabase
-    .from('events')
-    .update({ host_rated_at: new Date().toISOString() })
-    .eq('id', eventId)
-    .select('id')
-    .maybeSingle();
-
-  if (error) throw error;
-  if (!data?.id) throw new Error('Only the event host can complete ratings.');
+  return Boolean(data);
 }

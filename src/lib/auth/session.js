@@ -1,4 +1,4 @@
-import { supabase } from "$lib/supabase/client.js";
+import { supabase } from "#lib/supabase/client.js";
 
 /**
  * Get the current Supabase auth session.
@@ -16,21 +16,6 @@ export async function getSession() {
   }
 
   return session;
-}
-
-/**
- * Sign up a user.
- * @param {string} email
- * @param {string} password
- * @param {object} [options]
- * @returns {Promise<import('@supabase/supabase-js').AuthResponse>}
- */
-export async function signUp(email, password, options = {}) {
-  return await supabase.auth.signUp({
-    email,
-    password,
-    options,
-  });
 }
 
 /**
@@ -84,4 +69,12 @@ export async function updatePassword(password) {
  */
 export function onAuthStateChange(callback) {
   return supabase.auth.onAuthStateChange(callback);
+}
+
+/** Start Google OAuth using the existing browser-managed PKCE callback. */
+export async function signInWithGoogle() {
+  return await supabase.auth.signInWithOAuth({
+    provider: 'google',
+    options: { redirectTo: `${window.location.origin}/auth/callback` },
+  });
 }

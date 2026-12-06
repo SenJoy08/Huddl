@@ -1,0 +1,34 @@
+name: Huddl CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [v2-migration-reconciliation]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: huddl-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      PUBLIC_SUPABASE_URL: https://example.supabase.co
+      PUBLIC_SUPABASE_PUBLISHABLE_KEY: sb_publishable_ci_placeholder
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm run check
+      - run: npm test
+      - run: npm run build
+      - run: npm audit --audit-level=low

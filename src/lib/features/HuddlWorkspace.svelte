@@ -1,0 +1,1325 @@
+<script>
+  import { eventStartTimestamp } from '#lib/features/events/local-date.js';
+  import { createDiscoveryFilters } from '#lib/features/events/discovery.svelte.js';
+  import EventDetails from '#lib/features/events/EventDetails.svelte';
+  import EventDiscovery from '#lib/features/events/EventDiscovery.svelte';
+  import FriendsScreen from '#lib/features/friends/FriendsScreen.svelte';
+  import StatsScreen from '#lib/features/stats/StatsScreen.svelte';
+  import ProfileScreen from '#lib/features/profile/ProfileScreen.svelte';
+  import NotificationsSheet from '#lib/features/notifications/NotificationsSheet.svelte';
+  import ChatSheet from '#lib/features/chat/ChatSheet.svelte';
+  import RatingsSheet from '#lib/features/ratings/RatingsSheet.svelte';
+  import ProfileEditor from '#lib/features/profile/ProfileEditor.svelte';
+  import SportsEditor from '#lib/features/profile/SportsEditor.svelte';
+  import MyEventsSheet from '#lib/features/events/MyEventsSheet.svelte';
+  import AccountSettings from '#lib/features/settings/AccountSettings.svelte';
+  import PasswordSheet from '#lib/features/settings/PasswordSheet.svelte';
+  import NotificationSettings from '#lib/features/settings/NotificationSettings.svelte';
+  import PlayerProfile from '#lib/features/profile/PlayerProfile.svelte';
+  import EventEditor from '#lib/features/events/EventEditor.svelte';
+  import { createEventChat } from '#lib/features/chat/chat.svelte.js';
+  import BottomNav from '#lib/components/BottomNav.svelte';
+  import Icon from '#lib/components/Icon.svelte';
+  import { loadGameCatalog } from '#lib/data/catalog.js';
+  import { loadEsportsGames } from '#lib/data/esports.js';
+  import { EMPTY_STATS, loadUserStats, loadPlayerStats } from '#lib/data/stats.js';
+  import { signOut, updatePassword } from '#lib/auth/session.js';
+  import {
+    DEFAULT_PROFILE,
+    loadPublicProfile,
+    saveProfileBasics,
+    saveProfileSports,
+    saveUserSettings,
+    saveAccountProfile,
+    normalizeProfileHandle
+  } from '#lib/data/profile.js';
+  import {
+    loadSportEvents,
+    loadUserEvents,
+    createSportEvent,
+    createEsportsEvent,
+    joinPublicEvent,
+    requestPrivateEvent,
+    leaveEvent,
+    updateSportEvent,
+    updateEsportsEvent,
+    setEventStatus,
+    decideEventJoinRequest,
+    loadPendingRequester
+  } from '#lib/data/events.js';
+  import {
+    loadFriends,
+    sendFriendRequest as sendFriendRequestToDb,
+    respondFriendRequest,
+    removeFriend as removeFriendFromDb
+  } from '#lib/data/friends.js';
+  import { createRatings } from '#lib/features/ratings/ratings.svelte.js';
+  import {
+    loadNotifications,
+    markNotificationRead as markNotificationReadInDb,
+    markAllNotificationsRead as markAllNotificationsReadInDb,
+    subscribeToNotifications
+  } from '#lib/data/notifications.js';
+  import { subscribeToHuddlRealtime } from '#lib/data/realtime.js';
+  import { onDestroy, onMount } from 'svelte';
+  import { backOut, cubicIn } from 'svelte/easing';
+  import { fade, fly, scale, slide } from 'svelte/transition';
+  import { goto } from '$app/navigation';
+
+  /** @typedef {{ id: string, sport: string, title: string, startsAt?: string, date: string, dateValue?: string, time?: string, location: string, host: string, hostId?: string, members: number, capacity: number, skill: string, color: string, description: string, visibility?: string, status?: string, pendingRequests?: number, pendingRequestId?: string | null, hasRequested?: boolean, isMember?: boolean, ratingsSubmitted?: boolean, eventType?: 'sport' | 'esports', platform?: string | null, gameMode?: string | null, gameId?: string, memberProfiles?: { id:string, name:string, handle:string, color:string }[] }} MockEvent */
+  /** @typedef {{ games: number, hosted: number, rating: number|null, ratingCount: number, attendance: number|null, sports: { name: string, games: number }[] }} HuddlStats */
+  /** @typedef {{ title: string, eventType: 'sport' | 'esports', sport: string, gameId: string, platform: string, gameMode: string, dateValue: string, time: string, location: string, capacity: number, skill: string, visibility: string, description: string }} EventForm */
+
+  /** @param {unknown} error @param {string} fallback */
+  function userFacingError(error, fallback) {
+    const message = error instanceof Error ? error.message : String(error ?? '');
+    const normalized = message.toLowerCase();
+
+    if (normalized.includes('failed to fetch') || normalized.includes('network') || normalized.includes('fetch')) return 'Check your internet connection and try again.';
+    if (normalized.includes('not authenticated') || normalized.includes('jwt') || normalized.includes('session')) return 'Your session has expired. Please log in again.';
+    if (normalized.includes('duplicate') || normalized.includes('already exists') || normalized.includes('unique constraint')) return 'That already exists. Try a different value.';
+    if (normalized.includes('permission') || normalized.includes('not allowed') || normalized.includes('forbidden')) return 'You do not have permission to do that.';
+    if (normalized.includes('cannot be completed before its start time')) return 'You can finish this event after its scheduled start time.';
+    if (normalized.includes('only the event host can complete this event')) return 'Only the event host can finish this event.';
+    if (normalized.includes('no longer joinable') || normalized.includes('event is full')) return 'This game is no longer available to join.';
+    return fallback;
+  }
+
+  let active = 'home';
+  const discoveryFilters = createDiscoveryFilters();
+  /** @type {{id: string, name: string, email: string}} */
+  export let session;
+  /** @type {import('#lib/data/profile.js').UserProfile | null} */
+  export let initialProfile;
+  /** @type {string} */
+  export let profileError;
+  const ratings = createRatings(() => session, userFacingError, showNotice, (eventId) => {
+    eventList = eventList.map((event) => event.id === eventId ? { ...event, ratingsSubmitted: true } : event);
+    if (selectedEvent?.id === eventId) selectedEvent = { ...selectedEvent, ratingsSubmitted: true };
+  }, refreshStats);
+  const chat = createEventChat(() => session, userFacingError, showNotice);
+  let checkingWorkspace = true;
+  let destroyed = false;
+
+  /** @type {MockEvent[]} */
+  let eventList = [];
+  /** @type {MockEvent[]} */
+  let userEventList = [];
+  /** @type {MockEvent | null} */
+  let selectedEvent = null;
+  let hasSelectedEvent = false;
+  let showCreate = false;
+  let showEdit = false;
+  let creatingEvent = false;
+  let eventSaving = false;
+  let eventAction = '';
+  let eventLoadVersion = 0;
+  let friendAction = '';
+  let eventsLoading = false;
+  let eventsLoadError = '';
+  let friendsLoading = false;
+  let friendsLoadError = '';
+  let statsLoadError = '';
+  let notificationsLoadError = '';
+  let profileLoadError = '';
+  let profileSaving = false;
+  let profileEditorError = '';
+  let sportsEditorError = '';
+  let sportsSaving = false;
+  let settingsSaving = false;
+  let accountSaving = false;
+  let accountPhone = '';
+  let showNotifications = false;
+  /** IDs of games the current user has joined (or hosts). */
+  let joinedEventIds = new Set();
+  let search = '';
+  let notice = '';
+  /** @type {ReturnType<typeof setTimeout> | null} */
+  let noticeTimer = null;
+
+  /** @param {string} message */
+  function showNotice(message) {
+    if (destroyed) return;
+    if (noticeTimer !== null) clearTimeout(noticeTimer);
+    notice = message;
+    noticeTimer = setTimeout(() => {
+      notice = '';
+      noticeTimer = null;
+    }, 1000);
+  }
+  /** @type {{ value: string, label: string }[]} */
+  let dateOptions = [];
+  /** @type {EventForm} */
+  let newEvent = emptyEventForm();
+  /** @type {EventForm} */
+  let editEvent = emptyEventForm();
+  /** @typedef {{ id: string, name: string, handle: string, sports: string, status: string, color: string }} MockFriend */
+  /** @typedef {{ id: string, name: string, handle: string, bio: string, sports: string[], skills: string[], phone?: string, color: string, stats: HuddlStats|null, relation?: string, status?: string }} PublicPlayerProfile */
+  /** @typedef {{ name?: string, handle?: string, bio?: string, sports?: string|string[], skills?: string[], color?: string, relation?: string, status?: string }} PublicPlayerProfileFallback */
+  /** @typedef {{ name: string, handle: string, bio: string, sports: string[], skills: string[], phone?: string, settings?: { showContact?: boolean, eventNotifications?: boolean, friendNotifications?: boolean, ratingNotifications?: boolean } }} MockProfile */
+  /** @typedef {{ id: string, name: string, handle: string, sports: string, color: string, relation?: 'none' | 'friend' | 'incoming' | 'outgoing', requestId?: string }} FriendCandidate */
+  /** @typedef {{ id: string, name: string, handle: string, sports: string, color: string, relation: 'none' | 'friend' | 'incoming' | 'outgoing', requestId?: string }} FriendSearchPerson */
+  /** @typedef {{ id: string, name: string, handle: string, sports: string, color: string, senderId: string }} IncomingFriendRequest */
+  /** @type {MockFriend[]} */
+  let friendList = [];
+  /** @type {FriendCandidate[]} */
+  let friendCandidates = [];
+  /** @type {FriendSearchPerson[]} */
+  let peopleDirectory = [];
+  /** @type {IncomingFriendRequest[]} */
+  let incomingRequests = [];
+  /** @type {PublicPlayerProfile | null} */
+  let selectedPlayerProfile = null;
+  let playerProfileLoading = false;
+  // Ignore results from profile requests that have been superseded or closed.
+  let playerProfileLoadVersion = 0;
+  /** @type {MockProfile} */
+  let userProfile = initialProfile ?? { ...DEFAULT_PROFILE };
+  /** @type {'profile' | 'sports' | 'account' | 'notifications' | 'events' | null} */
+  let profileSheet = null;
+  /** @type {'joined' | 'hosted'} */
+  let eventsSegment = 'joined';
+  /** @type {{ name: string, handle: string, bio: string }} */
+  let profileDraft = { name: DEFAULT_PROFILE.name, handle: DEFAULT_PROFILE.handle, bio: DEFAULT_PROFILE.bio };
+    /** @type {string[]} */
+  let sportsDraft = [];
+  /** @type {Record<string, string>} */
+  let skillsDraft = {};
+  let settingsDraft = { showContact: false, eventNotifications: true, friendNotifications: true, ratingNotifications: true };
+  /** @type {HuddlStats} */
+  let stats = { ...EMPTY_STATS, sports: [] };
+  let statsLoading = false;
+  /** @typedef {{ id: string, type: string, title: string, eventId?: string | null, friendRequestId?: string | null, message: string, time: string, createdAt: string, unread: boolean }} HuddlNotification */
+  /** @type {HuddlNotification[]} */
+  let notifications = [];
+  let notificationsLoading = false;
+  let passwordSheetOpen = false;
+  let passwordDraft = { password: '', confirmPassword: '' };
+  let passwordSaving = false;
+  /** @type {(() => void) | null} */
+  let notificationUnsubscribe = null;
+  /** @type {(() => void) | null} */
+  let realtimeUnsubscribe = null;
+  /** @type {(() => void) | null} */
+  let visibilityCleanup = null;
+  /** @type {ReturnType<typeof setTimeout> | null} */
+  let liveRefreshTimer = null;
+  let liveEventsQueued = false;
+  let liveFriendsQueued = false;
+  let liveRefreshRunning = false;
+  let sports = ['All'];
+  /** @type {{ id: string, slug: string, name: string, platform?: string | null }[]} */
+  let esportsGames = [];
+  const DEFAULT_SKILL_LEVELS = ['Beginner', 'Amateur', 'Intermediate', 'Seasoned', 'Professional'];
+  /** @type {string[]} */
+  let skillLevels = [...DEFAULT_SKILL_LEVELS];
+  onMount(async () => {
+    if (profileError) showNotice(profileError);
+    const userId = session.id;
+    try {
+      const catalog = await loadGameCatalog();
+      sports = Array.isArray(catalog?.sports) && catalog.sports.length ? catalog.sports : ['All'];
+      const rawCatalogSkillLevels = /** @type {unknown} */ (catalog?.skillLevels);
+      const catalogSkillLevels = Array.isArray(rawCatalogSkillLevels)
+        ? rawCatalogSkillLevels
+            .map((level) => {
+              if (typeof level === 'string') return level;
+              if (level && typeof level === 'object' && 'name' in level) {
+                return typeof level.name === 'string' ? level.name : '';
+              }
+              return '';
+            })
+            .filter(Boolean)
+        : [];
+      skillLevels = catalogSkillLevels.length ? catalogSkillLevels : [...DEFAULT_SKILL_LEVELS];
+      esportsGames = await loadEsportsGames();
+      if (destroyed) return;
+      dateOptions = buildDateOptions();
+      await Promise.all([refreshEvents(userId), refreshFriends(userId), refreshStats(userId)]);
+      if (destroyed) return;
+
+      try {
+        const initialNotifications = await loadNotifications(userId);
+        if (destroyed) return;
+        notifications = initialNotifications;
+        notificationUnsubscribe = subscribeToNotifications(userId, (notification) => {
+          if (notification.unread) {
+            notifications = [notification, ...notifications.filter((item) => item.id !== notification.id)].slice(0, 50);
+          } else {
+            notifications = notifications.filter((item) => item.id !== notification.id);
+          }
+        });
+      } catch (notificationError) {
+        console.error('Failed to load notifications:', notificationError);
+      }
+
+      if (destroyed) return;
+      realtimeUnsubscribe = subscribeToHuddlRealtime(userId, {
+        onEventsChange: () => queueLiveRefresh('events'),
+        onFriendsChange: () => queueLiveRefresh('friends'),
+        onStatus: (status) => {
+          if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+            console.warn('Huddl realtime status:', status);
+          }
+        }
+      });
+
+      const refreshWhenVisible = () => {
+        if (document.visibilityState === 'visible') {
+          queueLiveRefresh('events');
+          queueLiveRefresh('friends');
+          void refreshNotifications();
+        }
+      };
+
+      window.addEventListener('focus', refreshWhenVisible);
+      document.addEventListener('visibilitychange', refreshWhenVisible);
+
+      const cleanupVisibilityListeners = () => {
+        window.removeEventListener('focus', refreshWhenVisible);
+        document.removeEventListener('visibilitychange', refreshWhenVisible);
+      };
+
+      visibilityCleanup = cleanupVisibilityListeners;
+    } catch (loadError) {
+      console.error('Failed to load Huddl:', loadError);
+      showNotice(loadError instanceof Error ? loadError.message : 'Could not load Huddl data');
+    }
+
+    if (!dateOptions.length) dateOptions = buildDateOptions();
+    checkingWorkspace = false;
+  });
+
+
+  $: unreadNotifications = notifications.filter((item) => item.unread).length;
+  $: searchQuery = search.trim().toLowerCase().replace(/^@+/, '');
+  $: filteredFriends = friendList.filter((friend) => {
+    if (!searchQuery) return true;
+    return `${friend.name} ${friend.handle.replace(/^@+/, '')} ${friend.sports}`.toLowerCase().includes(searchQuery);
+  });
+  $: filteredCandidates = friendCandidates.filter((friend) => {
+    if (!searchQuery) return true;
+    return `${friend.name} ${friend.handle.replace(/^@+/, '')} ${friend.sports}`.toLowerCase().includes(searchQuery);
+  });
+  $: filteredPeople = peopleDirectory.filter((person) => {
+    if (!searchQuery) return false;
+    return `${person.name} ${person.handle.replace(/^@+/, '')} ${person.sports}`.toLowerCase().includes(searchQuery);
+  });
+  $: filteredIncomingRequests = incomingRequests.filter((request) => {
+    if (!searchQuery) return true;
+    return `${request.name} ${request.handle.replace(/^@+/, '')} ${request.sports}`.toLowerCase().includes(searchQuery);
+  });
+  $: displayedPeople = searchQuery ? filteredPeople : filteredCandidates;
+  $: chatEvents = eventList.filter((event) => joinedEventIds.has(event.id) && event.status !== 'completed' && event.status !== 'cancelled');
+  $: hasActiveChats = chatEvents.length > 0;
+  $: visibleEvents = eventsSegment === 'hosted'
+    ? userEventList.filter((event) => event.hostId === session?.id)
+    : userEventList.filter((event) => event.isMember && event.hostId !== session?.id);
+  $: sortedEvents = [...visibleEvents].sort((a, b) => {
+    const rankA = a.status === 'cancelled' ? 2 : a.status === 'completed' ? 1 : 0;
+    const rankB = b.status === 'cancelled' ? 2 : b.status === 'completed' ? 1 : 0;
+    if (rankA !== rankB) return rankA - rankB;
+    return `${a.dateValue ?? ''}T${a.time ?? ''}`.localeCompare(`${b.dateValue ?? ''}T${b.time ?? ''}`);
+  });
+
+  /** @param {string} eventHostId */
+  function isEventHostById(eventHostId) {
+    return Boolean(session?.id && eventHostId === session.id);
+  }
+
+  /** @param {string | undefined} [userId] */
+  async function refreshEvents(userId = session?.id) {
+    if (!userId || destroyed) return;
+    const loadVersion = ++eventLoadVersion;
+    eventsLoading = true;
+    eventsLoadError = '';
+
+    const results = await Promise.allSettled([
+      loadSportEvents(userId),
+      loadUserEvents(userId)
+    ]);
+    if (destroyed || loadVersion !== eventLoadVersion) return;
+
+    const [discoveryResult, userResult] = results;
+    const errors = [];
+
+    if (discoveryResult.status === 'fulfilled') {
+      eventList = discoveryResult.value;
+    } else {
+      console.error('Failed to load discovery events:', discoveryResult.reason);
+      errors.push(discoveryResult.reason);
+    }
+
+    if (userResult.status === 'fulfilled') {
+      userEventList = userResult.value;
+    } else {
+      console.error('Failed to load user events:', userResult.reason);
+      errors.push(userResult.reason);
+    }
+
+    joinedEventIds = new Set(
+      [...eventList, ...userEventList]
+        .filter((event) => event.isMember || event.hostId === userId)
+        .map((event) => event.id)
+    );
+
+    if (errors.length > 0) {
+      eventsLoadError = userFacingError(errors[0], 'Could not load games right now.');
+    }
+
+    if (selectedEvent) {
+      const refreshedSelected = [...eventList, ...userEventList].find((event) => event.id === selectedEvent?.id);
+      if (refreshedSelected) selectedEvent = refreshedSelected;
+      else if (discoveryResult.status === 'fulfilled' && userResult.status === 'fulfilled') closeEvent();
+    }
+
+    eventsLoading = false;
+  }
+
+  async function refreshStats(userId = session?.id) {
+    if (!userId) return;
+    statsLoading = true;
+    statsLoadError = '';
+    try {
+      stats = await loadUserStats(userId);
+    } catch (statsError) {
+      console.error('Failed to load stats:', statsError);
+      statsLoadError = userFacingError(statsError, 'Could not load your stats right now.');
+    } finally {
+      statsLoading = false;
+    }
+  }
+
+  async function refreshFriends(userId = session?.id) {
+    if (!userId) return;
+    friendsLoading = true;
+    friendsLoadError = '';
+    try {
+      const friendData = await loadFriends(userId);
+      friendList = friendData.friends;
+      friendCandidates = friendData.candidates;
+      peopleDirectory = friendData.people;
+      incomingRequests = friendData.incomingRequests;
+    } catch (friendsError) {
+      console.error('Failed to load friends:', friendsError);
+      friendsLoadError = userFacingError(friendsError, 'Could not load friends right now.');
+    } finally {
+      friendsLoading = false;
+    }
+  }
+
+  /** @param {'events' | 'friends'} kind */
+  function queueLiveRefresh(kind) {
+    if (kind === 'events') liveEventsQueued = true;
+    if (kind === 'friends') liveFriendsQueued = true;
+    if (liveRefreshTimer !== null) return;
+
+    liveRefreshTimer = setTimeout(async () => {
+      liveRefreshTimer = null;
+      if (liveRefreshRunning) return;
+
+      liveRefreshRunning = true;
+      const refreshEventsNow = liveEventsQueued;
+      const refreshFriendsNow = liveFriendsQueued;
+      liveEventsQueued = false;
+      liveFriendsQueued = false;
+
+      try {
+        if (refreshEventsNow) await refreshEvents();
+        if (refreshFriendsNow) await refreshFriends();
+      } catch (liveError) {
+        console.error('Live Huddl refresh failed:', liveError);
+      } finally {
+        liveRefreshRunning = false;
+        if (liveEventsQueued || liveFriendsQueued) queueLiveRefresh(liveEventsQueued ? 'events' : 'friends');
+      }
+    }, 180);
+  }
+
+
+  /** @returns {EventForm} */
+  function emptyEventForm() {
+    return { title: '', eventType: 'sport', sport: 'Football', gameId: '', platform: '', gameMode: '', dateValue: '', time: '', location: '', capacity: 6, skill: 'Intermediate', visibility: 'Public', description: '' };
+  }
+
+  function buildDateOptions() {
+    const options = [];
+    const base = new Date();
+    for (let i = 0; i < 30; i += 1) {
+      const date = new Date(base);
+      date.setHours(12, 0, 0, 0);
+      date.setDate(base.getDate() + i);
+      const value = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+      const label = i === 0 ? 'Today' : i === 1 ? 'Tomorrow' : date.toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' });
+      options.push({ value, label });
+    }
+    return options;
+  }
+
+
+  const timeOptions = Array.from({ length: 35 }, (_, index) => {
+    const totalMinutes = 6 * 60 + index * 30;
+    const hour = Math.floor(totalMinutes / 60);
+    const minute = totalMinutes % 60;
+    const period = hour >= 12 ? 'PM' : 'AM';
+    const displayHour = hour % 12 || 12;
+    return { value: `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`, label: `${displayHour}:${String(minute).padStart(2, '0')} ${period}` };
+  });
+
+  /** @param {string} id */
+  function navigate(id) {
+    if (id !== 'home' && id !== 'friends' && id !== 'stats' && id !== 'profile') return;
+    if (ratings.state.submitting) return;
+    active = id;
+    if (id === 'stats' && session?.id) void refreshStats(session.id);
+    hasSelectedEvent = false;
+    selectedEvent = null;
+    playerProfileLoadVersion += 1;
+    selectedPlayerProfile = null;
+    playerProfileLoading = false;
+    profileLoadError = '';
+    showCreate = false;
+    showEdit = false;
+    showNotifications = false;
+    ratings.closeRatingSheet();
+    chat.close();
+    profileSheet = null;
+    passwordSheetOpen = false;
+    passwordDraft = { password: '', confirmPassword: '' };
+    discoveryFilters.homeSportsOpen = false;
+    discoveryFilters.homeEsportsOpen = false;
+  }
+
+  /** @param {string} dateValue @param {string} timeValue */
+  function isFutureLocalDateTime(dateValue, timeValue) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(dateValue) || !/^\d{2}:\d{2}$/.test(timeValue)) return false;
+    const [year, month, day] = dateValue.split('-').map(Number);
+    const [hours, minutes] = timeValue.split(':').map(Number);
+    const parsed = new Date(year, month - 1, day, hours, minutes, 0, 0);
+    const exactDateTime = parsed.getFullYear() === year
+      && parsed.getMonth() === month - 1
+      && parsed.getDate() === day
+      && parsed.getHours() === hours
+      && parsed.getMinutes() === minutes;
+    return exactDateTime && parsed.getTime() > Date.now();
+  }
+
+  /** @param {MockEvent} event */
+  function openEvent(event) {
+    profileSheet = null;
+    selectedEvent = event;
+    hasSelectedEvent = true;
+  }
+
+  /** @param {'joined' | 'hosted'} segment */
+  function openEventsSheet(segment = 'joined') {
+    eventsSegment = segment;
+    profileSheet = 'events';
+  }
+
+  function closeEvent() {
+    hasSelectedEvent = false;
+    selectedEvent = null;
+    showEdit = false;
+  }
+
+  /** @param {PointerEvent | TouchEvent} event */
+  function focusFormControl(event) {
+    const element = /** @type {HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement | null} */ (event.currentTarget);
+    if (!element || typeof element.focus !== 'function') return;
+    window.setTimeout(() => {
+      if (document.activeElement !== element) element.focus({ preventScroll: true });
+    }, 0);
+  }
+
+  async function logout() {
+    if (eventAction === 'logout') return;
+    eventAction = 'logout';
+    const { error } = await signOut();
+    if (error) {
+      showNotice(userFacingError(error, 'Could not save that change.'));
+      eventAction = '';
+      return;
+    }
+    goto('/login');
+  }
+
+  function updateSelectedEvent() {
+    if (!selectedEvent) return;
+    eventList = [...eventList];
+  }
+
+  async function joinSelectedEvent() {
+    if (eventAction || !selectedEvent || selectedEvent.status === 'cancelled' || selectedEvent.status === 'completed') return;
+    if (eventStartTimestamp(selectedEvent) <= Date.now()) {
+      showNotice('This event has already started');
+      return;
+    }
+    if (selectedEvent.members >= selectedEvent.capacity) {
+      showNotice('This game is full');
+      return;
+    }
+    eventAction = 'join';
+    try {
+      if (selectedEvent.visibility === 'Private') {
+        const result = await requestPrivateEvent(selectedEvent.id);
+        showNotice(result === 'full'
+          ? 'This game is full'
+          : result === 'already_member'
+            ? 'You are already in this game'
+            : result === 'already_pending'
+              ? 'Your join request is already pending'
+              : 'Join request sent');
+      } else {
+        const result = await joinPublicEvent(selectedEvent.id);
+        showNotice(result === 'full' ? 'This game is full' : result === 'already_member' ? 'You are already in this game' : 'You joined the game');
+      }
+      await refreshEvents();
+    } catch (joinError) {
+      showNotice(userFacingError(joinError, 'Could not join this game.'));
+    } finally {
+      eventAction = '';
+    }
+  }
+
+  async function leaveSelectedEvent() {
+    if (eventAction || !selectedEvent || isEventHostById(selectedEvent.hostId ?? '')) return;
+    eventAction = 'leave';
+    try {
+      const result = await leaveEvent(selectedEvent.id);
+      showNotice(result === 'not_member' ? 'You are not in this game' : 'You left the game');
+      await refreshEvents();
+    } catch (leaveError) {
+      showNotice(userFacingError(leaveError, 'Could not leave this game.'));
+    } finally {
+      eventAction = '';
+    }
+  }
+
+  function startCreate() {
+    newEvent = emptyEventForm();
+    newEvent.gameId = esportsGames[0]?.id ?? '';
+    showCreate = true;
+  }
+
+  async function create() {
+    if (creatingEvent) return;
+    if (!newEvent.title.trim() || !newEvent.dateValue || !newEvent.time || !newEvent.location.trim()) {
+      showNotice('Add a title, date, time, and location');
+      return;
+    }
+    if (!Number.isInteger(Number(newEvent.capacity)) || Number(newEvent.capacity) < 2) {
+      showNotice('Capacity must be a whole number of at least 2');
+      return;
+    }
+    if (!isFutureLocalDateTime(newEvent.dateValue, newEvent.time)) {
+      showNotice('Choose a date and time in the future');
+      return;
+    }
+    if (newEvent.eventType === 'esports' && !newEvent.gameId) {
+      showNotice('Choose an esports game');
+      return;
+    }
+
+    creatingEvent = true;
+
+    try {
+      const eventId = newEvent.eventType === 'esports'
+        ? await createEsportsEvent(newEvent)
+        : await createSportEvent(newEvent);
+      showCreate = false;
+      newEvent = emptyEventForm();
+      active = 'home';
+      discoveryFilters.filter = 'All';
+      discoveryFilters.eventSearch = '';
+      discoveryFilters.eventTimeFilter = 'all';
+      discoveryFilters.eventAvailabilityFilter = 'all';
+      discoveryFilters.eventSkillFilter = 'all';
+      await refreshEvents();
+      showNotice('Event created');
+    } catch (createError) {
+      showNotice(userFacingError(createError, 'Could not create this game.'));
+    } finally {
+      creatingEvent = false;
+    }
+  }
+
+  /** @param {MockEvent | null} event */
+  function startEdit(event) {
+    if (!event) return;
+    const [datePart, timePart] = event.date.split(', ');
+    const option = dateOptions.find((item) => item.label === datePart);
+    editEvent = {
+      title: event.title,
+      eventType: event.eventType ?? 'sport',
+      sport: event.eventType === 'sport' ? event.sport : 'Football',
+      gameId: event.gameId ?? '',
+      platform: event.platform ?? '',
+      gameMode: event.gameMode ?? '',
+      dateValue: event.dateValue ?? option?.value ?? '',
+      time: event.time ?? timeOptions.find((item) => item.label === timePart)?.value ?? '',
+      location: event.location,
+      capacity: event.capacity,
+      skill: event.skill,
+      visibility: event.visibility ?? 'Public',
+      description: event.description
+    };
+    showEdit = true;
+  }
+
+  async function saveEdit() {
+    if (eventSaving) return;
+    if (!selectedEvent || !editEvent.title.trim() || !editEvent.dateValue || !editEvent.time || !editEvent.location.trim()) {
+      showNotice('Add a title, date, time, and location');
+      return;
+    }
+    if (!Number.isInteger(Number(editEvent.capacity)) || Number(editEvent.capacity) < 2) {
+      showNotice('Capacity must be a whole number of at least 2');
+      return;
+    }
+    if (!isFutureLocalDateTime(editEvent.dateValue, editEvent.time)) {
+      showNotice('Choose a date and time in the future');
+      return;
+    }
+    editEvent = { ...editEvent, capacity: Math.max(Number(editEvent.capacity), selectedEvent.members) };
+    eventSaving = true;
+    try {
+      if (selectedEvent.eventType === 'esports') await updateEsportsEvent(selectedEvent.id, editEvent);
+      else await updateSportEvent(selectedEvent.id, editEvent);
+      await refreshEvents();
+      showEdit = false;
+      showNotice('Event updated');
+    } catch (updateError) {
+      showNotice(userFacingError(updateError, 'Could not update this game.'));
+    } finally {
+      eventSaving = false;
+    }
+  }
+
+  async function cancelSelectedEvent() {
+    if (eventAction || !selectedEvent || !isEventHostById(selectedEvent.hostId ?? '')) return;
+    eventAction = 'cancel';
+    try {
+      await setEventStatus(selectedEvent.id, 'cancelled');
+      await refreshEvents();
+      hasSelectedEvent = false;
+      showNotice('Event cancelled');
+    } catch (cancelError) {
+      showNotice(userFacingError(cancelError, 'Could not cancel this game.'));
+    } finally {
+      eventAction = '';
+    }
+  }
+
+  async function finishSelectedEvent() {
+    const eventToFinish = selectedEvent;
+    if (eventAction || !eventToFinish || !isEventHostById(eventToFinish.hostId ?? '')) return;
+
+    // The completion RPC rejects events that have not reached their scheduled start.
+    if (eventStartTimestamp(eventToFinish) > Date.now()) {
+      showNotice('You can finish this event after its scheduled start time.');
+      return;
+    }
+
+    eventAction = 'finish';
+    try {
+      const result = await setEventStatus(eventToFinish.id, 'completed');
+      if (result !== 'completed') throw new Error('The event was not marked as completed.');
+
+      const completedEvent = { ...eventToFinish, status: 'completed', ratingsSubmitted: false };
+      await Promise.all([refreshEvents(), refreshStats()]);
+      hasSelectedEvent = false;
+
+      // The event is complete even when there are no other players to rate or
+      // the rating sheet cannot load. Do not turn a successful completion into
+      // a failed finish action because of a separate rating UI issue.
+      const ratingOpened = await ratings.openRating(completedEvent);
+      if (ratingOpened) showNotice('Event marked complete');
+      else if (!ratings.state.open && !notice) showNotice('Event marked complete');
+    } catch (finishError) {
+      showNotice(userFacingError(finishError, 'Could not finish this game.'));
+    } finally {
+      eventAction = '';
+    }
+  }
+
+  async function acceptRequest() {
+    if (eventAction || !selectedEvent || !selectedEvent.pendingRequests || !selectedEvent.pendingRequestId) return;
+    eventAction = 'accept-request';
+    try {
+      const decision = await decideEventJoinRequest(selectedEvent.pendingRequestId, true);
+      await refreshEvents();
+      showNotice(decision === 'full' ? 'Event is full; request was declined' : 'Request accepted');
+    } catch (acceptError) {
+      showNotice(userFacingError(acceptError, 'Could not accept the request.'));
+    } finally {
+      eventAction = '';
+    }
+  }
+
+  async function rejectRequest() {
+    if (eventAction || !selectedEvent || !selectedEvent.pendingRequests || !selectedEvent.pendingRequestId) return;
+    eventAction = 'reject-request';
+    try {
+      await decideEventJoinRequest(selectedEvent.pendingRequestId, false);
+      await refreshEvents();
+      showNotice('Request declined');
+    } catch (rejectError) {
+      showNotice(userFacingError(rejectError, 'Could not decline the request.'));
+    } finally {
+      eventAction = '';
+    }
+  }
+
+  async function openPendingRequestProfile() {
+    const requestId = selectedEvent?.pendingRequestId;
+    if (!requestId) return;
+
+    try {
+      const requesterId = await loadPendingRequester(requestId);
+      if (!destroyed && selectedEvent?.pendingRequestId === requestId) await openPlayerProfile(requesterId);
+    } catch (requestError) {
+      showNotice(userFacingError(requestError, 'Could not open the requester profile.'));
+    }
+  }
+
+  function openSelectedEventRating() {
+    if (selectedEvent) void ratings.openRating(selectedEvent);
+  }
+
+  async function refreshNotifications() {
+    if (!session) return;
+    notificationsLoading = true;
+    notificationsLoadError = '';
+    try {
+      notifications = await loadNotifications(session.id);
+    } catch (notificationError) {
+      console.error('Failed to refresh notifications:', notificationError);
+      notificationsLoadError = userFacingError(notificationError, 'Could not load notifications right now.');
+    } finally {
+      notificationsLoading = false;
+    }
+  }
+
+  async function openNotifications() {
+    if (ratings.state.submitting) return;
+    ratings.closeRatingSheet();
+    showNotifications = true;
+    await refreshNotifications();
+  }
+
+  /** @param {HuddlNotification} item */
+  async function handleNotificationClick(item) {
+    await markNotificationRead(item.id);
+
+    const linkedEvent = item.eventId
+      ? eventList.find((event) => event.id === item.eventId)
+      : null;
+
+    showNotifications = false;
+
+    if (linkedEvent) {
+      openEvent(linkedEvent);
+      return;
+    }
+
+    if (item.type.startsWith('friend_')) {
+      active = 'friends';
+    }
+  }
+
+  /** @param {string} id */
+  async function markNotificationRead(id) {
+    const previous = notifications;
+    notifications = notifications.filter((item) => item.id !== id);
+
+    try {
+      await markNotificationReadInDb(id);
+    } catch (notificationError) {
+      console.error('Failed to mark notification read:', notificationError);
+      notifications = previous;
+      showNotice(userFacingError(notificationError, 'Could not update the notification.'));
+    }
+  }
+
+  async function markAllNotificationsRead() {
+    const previous = notifications;
+    notifications = [];
+
+    try {
+      await markAllNotificationsReadInDb();
+    } catch (notificationError) {
+      console.error('Failed to mark all notifications read:', notificationError);
+      notifications = previous;
+      showNotice(userFacingError(notificationError, 'Could not update notifications.'));
+    }
+  }
+
+  onDestroy(() => {
+    destroyed = true;
+    chat.close();
+    if (noticeTimer !== null) {
+      clearTimeout(noticeTimer);
+      noticeTimer = null;
+    }
+    playerProfileLoadVersion += 1;
+    ratings.destroy();
+    notificationUnsubscribe?.();
+    notificationUnsubscribe = null;
+    realtimeUnsubscribe?.();
+    realtimeUnsubscribe = null;
+    visibilityCleanup?.();
+    visibilityCleanup = null;
+    if (liveRefreshTimer !== null) {
+      clearTimeout(liveRefreshTimer);
+      liveRefreshTimer = null;
+    }
+  });
+
+  /** @param {FriendCandidate} candidate */
+  async function sendFriendRequest(candidate) {
+    const key = `send:${candidate.id}`;
+    if (friendAction) return;
+    friendAction = key;
+    let result;
+    try {
+      result = await sendFriendRequestToDb(candidate.id);
+    } catch (requestError) {
+      console.error('Send friend request failed:', requestError);
+      showNotice(userFacingError(requestError, 'Could not send the friend request.'));
+      friendAction = '';
+      return;
+    }
+    if (result === 'incoming_pending') showNotice(`${candidate.name} already sent you a request`);
+    else if (result === 'already_friend') showNotice(`You are already friends with ${candidate.name}`);
+    else if (result === 'already_pending') showNotice(`Request already sent to ${candidate.name}`);
+    else if (result === 'sent') showNotice(`Request sent to ${candidate.name}`);
+    else showNotice(`Request status: ${result}`);
+    if (session) {
+      try {
+        await refreshFriends(session.id);
+      } catch (refreshError) {
+        console.error('Friend list refresh failed after request:', refreshError);
+      }
+    }
+    friendAction = '';
+  }
+
+  /** @param {FriendCandidate} candidate */
+  async function acceptSearchResult(candidate) {
+    const requestId = candidate.requestId;
+    if (!requestId) return;
+
+    await acceptFriendRequest({
+      id: requestId,
+      name: candidate.name,
+      handle: candidate.handle,
+      sports: candidate.sports,
+      color: candidate.color,
+      senderId: candidate.id
+    });
+  }
+
+  /** @param {IncomingFriendRequest} request */
+  async function acceptFriendRequest(request) {
+    const key = `accept:${request.id}`;
+    if (friendAction) return;
+    friendAction = key;
+    try {
+      await respondFriendRequest(request.id, true);
+      if (session) await refreshFriends(session.id);
+      showNotice(`${request.name} is now your friend`);
+    } catch (requestError) {
+      showNotice(userFacingError(requestError, 'Could not accept the friend request.'));
+    } finally {
+      friendAction = '';
+    }
+  }
+
+  /** @param {IncomingFriendRequest} request */
+  async function declineFriendRequest(request) {
+    const key = `decline:${request.id}`;
+    if (friendAction) return;
+    friendAction = key;
+    try {
+      await respondFriendRequest(request.id, false);
+      if (session) await refreshFriends(session.id);
+      showNotice('Request declined');
+    } catch (requestError) {
+      showNotice(userFacingError(requestError, 'Could not decline the friend request.'));
+    } finally {
+      friendAction = '';
+    }
+  }
+
+  /** @param {MockFriend} friend */
+  async function removeFriend(friend) {
+    const key = `remove:${friend.id}`;
+    if (friendAction) return;
+    friendAction = key;
+    try {
+      await removeFriendFromDb(friend.id);
+      if (session) await refreshFriends(session.id);
+      selectedPlayerProfile = null;
+      playerProfileLoading = false;
+      showNotice(`${friend.name} removed from friends`);
+    } catch (removeError) {
+      showNotice(userFacingError(removeError, 'Could not remove this friend.'));
+    } finally {
+      friendAction = '';
+    }
+  }
+
+  /** @param {string} id */
+  function avatarColorForId(id) {
+    const colors = ['blue', 'peach', 'lavender', 'mint'];
+    let hash = 0;
+    for (let index = 0; index < id.length; index += 1) hash = (hash * 31 + id.charCodeAt(index)) | 0;
+    return colors[Math.abs(hash) % colors.length];
+  }
+
+  function retrySelectedPlayerProfile() {
+    const profile = selectedPlayerProfile;
+    if (!profile) return;
+    openPlayerProfile(profile.id, profile);
+  }
+
+  /**
+   * @param {string} playerId
+   * @param {PublicPlayerProfileFallback} [fallback]
+   */
+  async function openPlayerProfile(playerId, fallback = {}) {
+    if (!playerId) return;
+    const loadVersion = ++playerProfileLoadVersion;
+
+    const safeFallback = fallback;
+
+    if (playerId === session?.id) {
+      selectedPlayerProfile = null;
+      playerProfileLoading = false;
+      profileLoadError = '';
+      chat.close();
+      active = 'profile';
+      hasSelectedEvent = false;
+      selectedEvent = null;
+      chat.close();
+      ratings.closeRatingSheet();
+      return;
+    }
+
+    selectedPlayerProfile = {
+      id: playerId,
+      name: safeFallback.name ?? 'Player',
+      handle: safeFallback.handle ?? '@player',
+      bio: safeFallback.bio ?? 'Always down for a game.',
+      sports: Array.isArray(safeFallback.sports) ? safeFallback.sports : String(safeFallback.sports ?? '').split(' · ').filter(Boolean),
+      skills: Array.isArray(safeFallback.skills) ? safeFallback.skills : [],
+      color: safeFallback.color ?? avatarColorForId(playerId),
+      stats: null,
+      phone: '',
+      relation: safeFallback.relation,
+      status: safeFallback.status
+    };
+    playerProfileLoading = true;
+    profileLoadError = '';
+
+    try {
+      const [profile, playerStats] = await Promise.all([
+        loadPublicProfile(playerId),
+        loadPlayerStats(playerId)
+      ]);
+
+      if (loadVersion !== playerProfileLoadVersion || selectedPlayerProfile?.id !== playerId) return;
+      if (!profile) throw new Error('This player profile is unavailable.');
+      selectedPlayerProfile = {
+        ...selectedPlayerProfile,
+        ...profile,
+        color: safeFallback.color ?? avatarColorForId(playerId),
+        stats: playerStats
+      };
+    } catch (profileError) {
+      if (loadVersion !== playerProfileLoadVersion || selectedPlayerProfile?.id !== playerId) return;
+      profileLoadError = userFacingError(profileError, 'Could not load this player profile right now.');
+      showNotice(profileLoadError);
+    } finally {
+      if (loadVersion === playerProfileLoadVersion) playerProfileLoading = false;
+    }
+  }
+
+  function closePlayerProfile() {
+    playerProfileLoadVersion += 1;
+    selectedPlayerProfile = null;
+    playerProfileLoading = false;
+    profileLoadError = '';
+  }
+
+  function openProfileEditor() {
+    profileDraft = { name: userProfile.name, handle: userProfile.handle, bio: userProfile.bio };
+    profileEditorError = '';
+    profileSheet = 'profile';
+  }
+
+
+  async function saveProfileEditor() {
+    if (profileSaving || !session) return;
+
+    const name = profileDraft.name.trim();
+    if (!name) {
+      profileEditorError = 'Enter your name.';
+      return;
+    }
+
+    profileSaving = true;
+    profileEditorError = '';
+    try {
+      const handle = normalizeProfileHandle(profileDraft.handle);
+      const bio = profileDraft.bio.trim() || 'Always down for a game.';
+      const { error } = await saveProfileBasics(session.id, { name, handle, bio });
+      if (error) throw error;
+
+      userProfile = { ...userProfile, name, handle, bio };
+      session = { ...session, name };
+      profileSheet = null;
+      showNotice('Profile updated');
+    } catch (saveError) {
+      profileEditorError = userFacingError(saveError, 'Could not save your profile. Please try again.');
+    } finally {
+      profileSaving = false;
+    }
+  }
+
+  function openSportsEditor() {
+    sportsDraft = [...userProfile.sports];
+    skillsDraft = Object.fromEntries(userProfile.sports.map((sport, index) => [sport, userProfile.skills[index] ?? 'Intermediate']));
+    sportsEditorError = '';
+    profileSheet = 'sports';
+  }
+
+  /** @param {string} sport */
+  function toggleProfileSport(sport) {
+    if (sportsDraft.includes(sport)) {
+      sportsDraft = sportsDraft.filter((item) => item !== sport);
+      const next = { ...skillsDraft };
+      delete next[sport];
+      skillsDraft = next;
+      return;
+    }
+    sportsDraft = [...sportsDraft, sport];
+    skillsDraft = { ...skillsDraft, [sport]: 'Intermediate' };
+  }
+
+  async function saveSportsEditor() {
+    if (sportsSaving || !session) return;
+
+    sportsSaving = true;
+    sportsEditorError = '';
+    try {
+      const { error } = await saveProfileSports(sportsDraft, skillsDraft);
+      if (error) throw error;
+
+      userProfile = {
+        ...userProfile,
+        sports: [...sportsDraft],
+        skills: sportsDraft.map((sport) => skillsDraft[sport] ?? 'Intermediate')
+      };
+      profileSheet = null;
+      showNotice('Sports updated');
+    } catch (saveError) {
+      sportsEditorError = userFacingError(saveError, 'Could not save your sports and skill levels. Please try again.');
+    } finally {
+      sportsSaving = false;
+    }
+  }
+
+  function openAccountSettings() {
+    accountPhone = userProfile.phone ?? '';
+    profileSheet = 'account';
+  }
+
+  function openNotificationSettings() {
+    settingsDraft = {
+      showContact: userProfile.settings?.showContact ?? false,
+      eventNotifications: userProfile.settings?.eventNotifications ?? true,
+      friendNotifications: userProfile.settings?.friendNotifications ?? true,
+      ratingNotifications: userProfile.settings?.ratingNotifications ?? true
+    };
+    profileSheet = 'notifications';
+  }
+
+  async function saveSettings() {
+    if (settingsSaving || !session) return;
+    settingsSaving = true;
+    try {
+      const { error } = await saveUserSettings({
+        eventNotifications: settingsDraft.eventNotifications,
+        friendNotifications: settingsDraft.friendNotifications,
+        ratingNotifications: settingsDraft.ratingNotifications,
+        showContact: settingsDraft.showContact
+      });
+      if (error) throw error;
+
+      userProfile = { ...userProfile, settings: { ...settingsDraft } };
+      profileSheet = null;
+      showNotice('Settings saved');
+    } catch (saveError) {
+      showNotice(userFacingError(saveError, 'Could not save your settings.'));
+    } finally {
+      settingsSaving = false;
+    }
+  }
+
+  function openPasswordSheet() {
+    passwordDraft = { password: '', confirmPassword: '' };
+    passwordSheetOpen = true;
+    profileSheet = null;
+  }
+
+  function closePasswordSheet() {
+    if (passwordSaving) return;
+    passwordSheetOpen = false;
+    passwordDraft = { password: '', confirmPassword: '' };
+  }
+
+  async function changePassword() {
+    if (!session || passwordSaving) return;
+
+    const password = passwordDraft.password;
+    const confirmPassword = passwordDraft.confirmPassword;
+
+    if (password.length < 6) {
+      showNotice('Password must be at least 6 characters');
+      return;
+    }
+
+    if (password !== confirmPassword) {
+      showNotice('Passwords do not match');
+      return;
+    }
+
+    passwordSaving = true;
+    try {
+      const { error } = await updatePassword(password);
+      if (error) throw error;
+      passwordSheetOpen = false;
+      passwordDraft = { password: '', confirmPassword: '' };
+      showNotice('Password updated');
+    } catch (passwordError) {
+      showNotice(userFacingError(passwordError, 'Could not update your password.'));
+    } finally {
+      passwordSaving = false;
+    }
+  }
+
+  async function saveAccountSettings() {
+    if (accountSaving || !session) return;
+    accountSaving = true;
+    try {
+      const phone = accountPhone.trim();
+      const error = await saveAccountProfile(session.id, { phone });
+      if (error) throw error;
+
+      userProfile = { ...userProfile, phone };
+      profileSheet = null;
+      showNotice('Account saved');
+    } catch (saveError) {
+      showNotice(userFacingError(saveError, 'Could not save that change.'));
+    } finally {
+      accountSaving = false;
+    }
+  }
+
+</script>
+
+{#if checkingWorkspace}
+  <div class="auth-loading">Loading Huddl…</div>
+{:else}
+<div class="app-shell">
+  {#if selectedEvent}
+    <EventDetails
+      {closeEvent} {selectedEvent} {avatarColorForId} {openPlayerProfile} {isEventHostById}
+      {openSelectedEventRating} {eventStartTimestamp} {eventAction} {startEdit} {finishSelectedEvent}
+      {cancelSelectedEvent} {openPendingRequestProfile} {acceptRequest} {rejectRequest} {leaveSelectedEvent}
+      {joinSelectedEvent}
+    />
+  {:else if active === 'home'}
+    <EventDiscovery
+      {discoveryFilters} {openNotifications} {unreadNotifications} {avatarColorForId} {session} {userProfile}
+      {navigate} {sports} {esportsGames} {focusFormControl} {skillLevels} {eventsLoadError}
+      {eventsLoading} {refreshEvents} {eventList} {openEvent} {openPlayerProfile}
+    />
+  {:else if active === 'friends'}
+    <FriendsScreen
+      {avatarColorForId} {session} {userProfile} {navigate} bind:search
+      {focusFormControl} {friendsLoadError} {friendList} {friendCandidates} {incomingRequests}
+      {friendsLoading} {refreshFriends} {filteredIncomingRequests} {openPlayerProfile} {friendAction}
+      {acceptFriendRequest} {declineFriendRequest} {searchQuery} {displayedPeople} {sendFriendRequest}
+      {acceptSearchResult} {filteredFriends} {removeFriend}
+    />
+  {:else if active === 'stats'}
+    <StatsScreen {statsLoadError} {stats} {statsLoading} {refreshStats} />
+  {:else}
+    <ProfileScreen
+      {avatarColorForId} {session} {userProfile} {openProfileEditor} {openSportsEditor}
+      {openEventsSheet} {openAccountSettings} {openNotificationSettings} {openNotifications} {unreadNotifications}
+      {eventAction} {logout}
+    />
+  {/if}
+
+  {#if !hasSelectedEvent && hasActiveChats}
+    <button class="chat-fab" transition:scale={{ duration: 180, start: 0.82 }} aria-label="Open game chats" onclick={chat.open}><Icon name="message" size={25}/></button>
+  {/if}
+  {#if !hasSelectedEvent}<button class="create" transition:scale={{ duration: 180, start: 0.82 }} aria-label="Create event" onclick={startCreate}><Icon name="plus" size={29} stroke={3}/></button>{/if}
+
+  <BottomNav {active} onNavigate={navigate}/>
+
+  {#if showNotifications}
+    <NotificationsSheet
+      bind:showNotifications {notificationsLoadError} {notifications} {notificationsLoading} {refreshNotifications}
+      {handleNotificationClick} {unreadNotifications} {markAllNotificationsRead}
+    />
+  {/if}
+
+  <ChatSheet {chat} {chatEvents} {openPlayerProfile} {avatarColorForId} {focusFormControl} />
+  <RatingsSheet {ratings} {openPlayerProfile} {avatarColorForId} />
+
+  {#if profileSheet === 'profile'}
+    <ProfileEditor bind:profileSheet {profileDraft} {focusFormControl} {profileEditorError} {profileSaving} {saveProfileEditor} />
+  {/if}
+
+  {#if profileSheet === 'sports'}
+    <SportsEditor
+      bind:profileSheet {sports} {sportsDraft} {toggleProfileSport} {skillLevels}
+      bind:skillsDraft {sportsEditorError} {sportsSaving} {saveSportsEditor}
+    />
+  {/if}
+
+  {#if profileSheet === 'events'}
+    <MyEventsSheet bind:profileSheet {eventsSegment} {openEventsSheet} {sortedEvents} {openEvent} />
+  {/if}
+
+  {#if profileSheet === 'account'}
+    <AccountSettings bind:profileSheet {session} bind:accountPhone {focusFormControl} {openPasswordSheet} {accountSaving} {saveAccountSettings} />
+  {/if}
+
+  {#if passwordSheetOpen}
+    <PasswordSheet {closePasswordSheet} {passwordDraft} {focusFormControl} {passwordSaving} {changePassword} />
+  {/if}
+
+  {#if profileSheet === 'notifications'}
+    <NotificationSettings bind:profileSheet bind:settingsDraft {settingsSaving} {saveSettings} />
+  {/if}
+
+  {#if selectedPlayerProfile}
+    <PlayerProfile {closePlayerProfile} {selectedPlayerProfile} {avatarColorForId} {profileLoadError} {playerProfileLoading} {retrySelectedPlayerProfile} />
+  {/if}
+
+  {#if showCreate || showEdit}
+    <EventEditor
+      bind:showCreate bind:showEdit {focusFormControl} {sports} bind:editEvent bind:newEvent
+      {esportsGames} {skillLevels} {eventSaving} {creatingEvent} {saveEdit} {create}
+    />
+  {/if}
+  <footer class="site-footer">built and maintained by Sanjay Shashibushan</footer>
+  {#if notice}<div class="toast" in:fly={{ y: 24, duration: 360, opacity: 0, easing: backOut }} out:fly={{ y: 28, duration: 220, opacity: 0, easing: cubicIn }}>{notice}</div>{/if}
+</div>
+{/if}
