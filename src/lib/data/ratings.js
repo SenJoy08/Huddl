@@ -79,38 +79,18 @@ export async function loadRatingPlayers(eventId, userId) {
   });
 }
 
-/**
- * Persist one player's post-game rating.
- * @param {{eventId:string, playerId:string, stars:number, showedUp:boolean, skillMatch:boolean|null, note?:string}} rating
- */
-export async function submitPlayerRating(rating) {
-  const score = rating.showedUp ? Math.trunc(Number(rating.stars)) : null;
-  const skillMatch = rating.showedUp ? rating.skillMatch : null;
-
-  const { data, error } = await supabase.rpc('submit_rating', {
-    p_event_id: rating.eventId,
-    p_ratee_id: rating.playerId,
-    p_score: score,
-    p_showed_up: rating.showedUp,
-    p_skill_match: skillMatch,
-    p_note: rating.note?.trim() || null
+/** @param {string} eventId @param {{playerId: string, stars: number, showedUp: boolean, skillMatch: boolean | null, note: string}[]} ratings */
+export async function submitEventRatings(eventId, ratings) {
+  const { data, error } = await supabase.rpc('submit_event_ratings', {
+    p_event_id: eventId,
+    p_ratings: ratings.map(({ playerId, stars, showedUp, skillMatch, note }) => ({
+      ratee_id: playerId,
+      score: showedUp ? stars : null,
+      showed_up: showedUp,
+      skill_match: showedUp ? skillMatch : null,
+      note: note.trim() || null
+    }))
   });
-
   if (error) throw error;
-  return data;
-}
-
-
-/**
- * Persist that the event host has completed the post-game rating step.
- * A database RPC validates host ownership and completed-event status.
- * @param {string} eventId
- * @returns {Promise<void>}
- */
-export async function markHostRatingsComplete(eventId) {
-  const { error } = await supabase.rpc('mark_host_ratings_complete', {
-    p_event_id: eventId
-  });
-
-  if (error) throw error;
+  return Boolean(data);
 }

@@ -62,7 +62,7 @@ export async function loadNotifications(userId) {
 
   const { data, error } = await supabase
     .from('notifications')
-    .select('id, recipient_id, actor_id, type, event_id, friend_request_id, message, read, created_at')
+    .select('id, recipient_id, type, event_id, friend_request_id, message, read, created_at')
     .eq('recipient_id', userId)
     .eq('read', false)
     .order('created_at', { ascending: false })

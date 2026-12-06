@@ -4,7 +4,7 @@
   import AuthShell from '#lib/components/AuthShell.svelte';
   import { getSession, signOut } from '#lib/auth/session.js';
   import { supabase } from '#lib/supabase/client.js';
-  import { saveProfileSports } from '#lib/data/profile.js';
+  import { completeOnboarding } from '#lib/data/profile.js';
   import { mapProfileSports } from '#lib/onboarding/profile-sports.js';
 
   const sports = ['Football', 'Volleyball', 'Tennis', 'Basketball', 'Badminton', 'Chess', 'Pool', 'Table Tennis', 'Cricket', 'Futsal', 'Squash', 'Box Cricket'];
@@ -77,8 +77,6 @@
   async function finish() {
     if (!user || saving) return;
 
-    const userId = user.id;
-
     if (!selected.length) {
       error = 'Choose at least one sport.';
       return;
@@ -88,111 +86,8 @@
     saving = true;
 
     try {
-      const handleBase = user.name
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, '')
-      .slice(0, 18) || `player${user.id.slice(0, 6)}`;
-
-    const { data: existingProfile, error: existingProfileError } = await supabase
-      .from('profiles')
-      .select('handle')
-      .eq('id', user.id)
-      .maybeSingle();
-
-    if (existingProfileError) {
-      error = userFacingError(existingProfileError, 'Could not load your profile. Please try again.');
-      saving = false;
-      return;
-    }
-
-    let finalHandle = existingProfile?.handle ?? `@${handleBase}`;
-
-    if (existingProfile) {
-      const { error: profileError } = await supabase
-        .from('profiles')
-        .update({
-          display_name: user.name,
-          handle: finalHandle,
-          bio: 'Always down for a game.'
-        })
-        .eq('id', user.id);
-
-      if (profileError) {
-        error = userFacingError(profileError, 'Could not save your profile. Please try again.');
-        saving = false;
-      return;
-      }
-    } else {
-      const { data: handleConflict, error: handleLookupError } = await supabase
-        .from('profiles')
-        .select('id')
-        .eq('handle', finalHandle)
-        .maybeSingle();
-
-      if (handleLookupError) {
-        error = userFacingError(handleLookupError, 'Could not check your handle. Please try again.');
-        saving = false;
-      return;
-      }
-
-      if (handleConflict) {
-        const suffix = user.id.slice(0, 6).toLowerCase();
-        const baseLength = Math.max(1, 18 - suffix.length - 1);
-        finalHandle = `@${handleBase.slice(0, baseLength)}_${suffix}`;
-      }
-
-      const { error: profileError } = await supabase
-        .from('profiles')
-        .insert({
-          id: user.id,
-          display_name: user.name,
-          handle: finalHandle,
-          bio: 'Always down for a game.'
-        });
-
-      if (profileError) {
-        error = userFacingError(profileError, 'Could not save your profile. Please try again.');
-        saving = false;
-      return;
-      }
-    }
-
-    const { error: sportsSaveError } = await saveProfileSports(userId, selected, skills);
-    if (sportsSaveError) {
-      error = userFacingError(sportsSaveError, 'Could not save your sports. Please try again.');
-      saving = false;
-      return;
-    }
-
-    const { data: existingPreferences, error: preferencesLookupError } = await supabase
-      .from('notification_preferences')
-      .select('user_id')
-      .eq('user_id', user.id)
-      .maybeSingle();
-
-    if (preferencesLookupError) {
-      error = userFacingError(preferencesLookupError, 'Could not load your preferences. Please try again.');
-      saving = false;
-      return;
-    }
-
-    const preferencePayload = {
-      user_id: user.id,
-      event_updates: true,
-      friend_updates: true,
-      rating_reminders: true
-    };
-
-    const { error: preferencesError } = existingPreferences
-      ? await supabase.from('notification_preferences').update(preferencePayload).eq('user_id', user.id)
-      : await supabase.from('notification_preferences').insert(preferencePayload);
-
-    if (preferencesError) {
-      error = userFacingError(preferencesError, 'Could not save your preferences. Please try again.');
-      saving = false;
-      return;
-    }
-
+      const { error: setupError } = await completeOnboarding(selected, skills);
+      if (setupError) throw setupError;
       goto('/');
     } catch (setupError) {
       console.error('Onboarding save failed:', setupError);

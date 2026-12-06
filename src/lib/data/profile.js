@@ -10,6 +10,7 @@ export { normalizeProfileHandle };
  *   sports: string[],
  *   skills: string[],
  *   phone: string,
+ *   sportsSetupComplete?: boolean,
  *   settings: {
  *     showContact: boolean,
  *     eventNotifications: boolean,
@@ -168,6 +169,7 @@ export async function loadUserProfile(userId) {
     sports: sportNames,
     skills: skillNames,
     phone: contactResult.data?.phone ?? '',
+    sportsSetupComplete: contactResult.data?.sports_setup_complete ?? profileSports.length > 0,
     settings: {
       showContact: contactResult.data?.contact_visibility !== 'nobody',
       eventNotifications: notificationPreferences?.event_updates ?? true,
@@ -214,93 +216,26 @@ export async function saveProfileBasics(userId, values) {
   return { error: null, handle };
 }
 
-/** @param {string} userId @param {string[]} sports @param {Record<string,string>} skills */
-export async function saveProfileSports(userId, sports, skills) {
-  // An empty selection is valid (the user may clear all sports). Avoid an
-  // empty `in` filter, which some PostgREST versions reject as malformed.
-  /** @type {{ id: string, name: string }[]} */
-  let sportRows = [];
-  if (sports.length) {
-    const { data, error } = await supabase
-      .from('sports')
-      .select('id, name')
-      .in('name', sports);
-    if (error) return { error };
-    sportRows = data ?? [];
-  }
-
-  const skillNames = sports.map((sport) => skills[sport] ?? 'Intermediate');
-  /** @type {{ code: string, name: string }[]} */
-  let skillRows = [];
-  if (skillNames.length) {
-    const { data, error } = await supabase
-      .from('skill_levels')
-      .select('code, name')
-      .in('name', skillNames);
-    if (error) return { error };
-    skillRows = data ?? [];
-  }
-
-  const sportIdByName = new Map((sportRows ?? []).map((row) => [row.name, row.id]));
-  const skillCodeByName = new Map((skillRows ?? []).map((row) => [row.name, row.code]));
-  const rows = sports.map((sport) => ({
-    profile_id: userId,
-    sport_id: sportIdByName.get(sport),
-    skill_level_code: skillCodeByName.get(skills[sport] ?? 'Intermediate')
-  }));
-
-  if (rows.some((row) => !row.sport_id || !row.skill_level_code)) {
-    return { error: new Error('Could not match one or more sports or skill levels.') };
-  }
-
-  // Save new selections before removing old ones. If the write fails, the current
-  // profile-sport rows remain intact instead of being deleted first.
-  const { data: existingRows, error: existingError } = await supabase
-    .from('profile_sports')
-    .select('sport_id')
-    .eq('profile_id', userId);
-  if (existingError) return { error: existingError };
-
-  if (rows.length) {
-    const { error: upsertError } = await supabase
-      .from('profile_sports')
-      .upsert(rows, { onConflict: 'profile_id,sport_id' });
-    if (upsertError) return { error: upsertError };
-  }
-
-  const retainedSportIds = new Set(rows.map((row) => row.sport_id));
-  const obsoleteSportIds = (existingRows ?? [])
-    .map((row) => row.sport_id)
-    .filter((sportId) => !retainedSportIds.has(sportId));
-
-  if (obsoleteSportIds.length) {
-    const { error: cleanupError } = await supabase
-      .from('profile_sports')
-      .delete()
-      .eq('profile_id', userId)
-      .in('sport_id', obsoleteSportIds);
-    if (cleanupError) return { error: cleanupError };
-  }
-
-  return { error: null };
+/** @param {string[]} sports @param {Record<string,string>} skills */
+function sportPreferences(sports, skills) {
+  return sports.map((sport) => ({ sport, skill: skills[sport] ?? 'Intermediate' }));
 }
 
-/** @param {string} userId @param {{eventNotifications:boolean,friendNotifications:boolean,ratingNotifications:boolean}} values */
-export async function saveNotificationPreferences(userId, values) {
-  const { error } = await supabase
-    .from('notification_preferences')
-    .upsert(
-      {
-        user_id: userId,
-        event_updates: values.eventNotifications,
-        friend_updates: values.friendNotifications,
-        rating_reminders: values.ratingNotifications
-      },
-      { onConflict: 'user_id' }
-    );
+/** @param {string[]} sports @param {Record<string,string>} skills */
+export async function saveProfileSports(sports, skills) {
+  const { error } = await supabase.rpc('save_profile_sports', {
+    p_preferences: sportPreferences(sports, skills)
+  });
   return { error };
 }
 
+/** @param {string[]} sports @param {Record<string,string>} skills */
+export async function completeOnboarding(sports, skills) {
+  const { error } = await supabase.rpc('complete_onboarding', {
+    p_preferences: sportPreferences(sports, skills)
+  });
+  return { error };
+}
 
 /**
  * Save notification preferences and contact visibility in one database
@@ -327,6 +262,6 @@ export async function saveAccountProfile(userId, values) {
       ? { contact_visibility: values.contactVisible ? 'friends' : 'nobody' }
       : {})
   };
-  const { error } = await supabase.from('profiles').update(payload).eq('id', userId);
-  return error;
+  const { data, error } = await supabase.from('profiles').update(payload).eq('id', userId).select('id').maybeSingle();
+  return error ?? (data ? null : new Error('Your profile could not be found. Refresh the app and sign in again.'));
 }

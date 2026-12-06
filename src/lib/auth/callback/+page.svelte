@@ -27,15 +27,11 @@
       const safeNext = '/onboarding';
 
       if (authData.user) {
-        const { data: savedSports, error: sportsError } = await supabase
-          .from('profile_sports')
-          .select('sport_id')
-          .eq('profile_id', authData.user.id)
-          .limit(1);
+        const { data: ownProfile, error: profileError } = await supabase.rpc('get_own_contact_profile');
 
         // A read failure should fall back to the app's normal profile gate.
         // The gate sends incomplete accounts to onboarding.
-        if (sportsError || savedSports?.length) {
+        if (profileError || ownProfile?.sports_setup_complete !== false) {
           goto('/');
           return;
         }

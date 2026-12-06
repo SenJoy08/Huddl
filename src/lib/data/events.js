@@ -1,5 +1,17 @@
 import { supabase } from '#lib/supabase/client.js';
 
+/** @param {string} requestId */
+export async function loadPendingRequester(requestId) {
+  const { data, error } = await supabase.from('event_join_requests')
+    .select('user_id')
+    .eq('id', requestId)
+    .eq('status', 'pending')
+    .maybeSingle();
+  if (error) throw error;
+  if (!data?.user_id) throw new Error('This join request is no longer available.');
+  return data.user_id;
+}
+
 /** @typedef {{ event_id: string, user_id: string, role: string }} EventMemberRow */
 /** @typedef {{ id: string, event_id: string, user_id: string, status: string }} EventRequestRow */
 /** @typedef {{ id: string, display_name: string|null, handle: string|null }} ProfileRow */
@@ -82,7 +94,7 @@ async function hydrateEvents(eventRows, userId) {
 
   const [sportResult, esportsResult, memberResult, requestResult, hostResult] = await Promise.all([
     supabase.from('event_sports').select('event_id, sport_id, skill_level_code').in('event_id', eventIds),
-    supabase.from('event_esports').select('event_id, game_id, platform, game_mode, skill_level_code').in('event_id', eventIds),
+    supabase.rpc('get_event_esports_previews', { p_event_ids: eventIds }),
     supabase.from('event_members').select('event_id, user_id, role').in('event_id', eventIds),
     supabase.from('event_join_requests').select('id, event_id, user_id, status').eq('status', 'pending').in('event_id', eventIds),
     supabase.from('profiles').select('id, display_name, handle').in('id', hostIds)
@@ -102,7 +114,7 @@ async function hydrateEvents(eventRows, userId) {
       location: row.location_name ?? 'Location shared after joining',
       host: 'Player',
       hostId: row.host_id,
-      members: 0,
+      members: row.member_count ?? 0,
       capacity: row.capacity,
       skill: 'Intermediate',
       color: row.event_type_code === 'esports' ? 'esports' : 'mint',
@@ -121,6 +133,7 @@ async function hydrateEvents(eventRows, userId) {
   }
 
   const sportRows = sportResult.data ?? [];
+  /** @type {{event_id: string, game_id: string, skill_level_code: string, platform: string | null, game_mode: string | null}[]} */
   const esportsRows = esportsResult.data ?? [];
   const memberRows = memberResult.data ?? [];
   const requestRows = requestResult.data ?? [];
@@ -201,7 +214,7 @@ async function hydrateEvents(eventRows, userId) {
       location: row.location_name ?? 'Location shared after joining',
       host,
       hostId: row.host_id,
-      members: members.length,
+      members: row.member_count ?? members.length,
       capacity: row.capacity,
       skill: skillNameByCode.get((isEsports ? esportsRow?.skill_level_code : sportRow?.skill_level_code) ?? '') ?? 'Intermediate',
       color: isEsports ? 'esports' : colorForSport(label),

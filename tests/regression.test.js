@@ -3,6 +3,10 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { mergeChatMessage } from '../src/lib/data/chat-message-utils.js';
 import { normalizeProfileHandle } from '../src/lib/data/profile-handle.js';
+async function readFeatureSources(files) {
+  return (await Promise.all(files.map((file) => readFile(new URL('../src/lib/features/' + file, import.meta.url), 'utf8')))).join('\n');
+}
+
 import { mapProfileSports } from '../src/lib/onboarding/profile-sports.js';
 
 test('profile handles normalize uppercase and preserve existing limits', () => {
@@ -45,14 +49,14 @@ test('chat merge deduplicates realtime echoes, orders messages, and retains only
 });
 
 test('global button text follows its declared foreground color', async () => {
-  const page = await readFile(new URL('../src/routes/+page.svelte', import.meta.url), 'utf8');
-  assert.match(page, /:global\(button\)\{?-webkit-text-fill-color:currentColor/);
-  assert.doesNotMatch(page, /:global\(button\)\{?-webkit-text-fill-color:#171717/);
+  const page = await readFile(new URL('../src/lib/features/workspace.css', import.meta.url), 'utf8');
+  assert.match(page, /button\{?-webkit-text-fill-color:currentColor/);
+  assert.doesNotMatch(page, /button\{?-webkit-text-fill-color:#171717/);
 });
 
 test('private join requests show a disabled Requested state for the requester', async () => {
   const events = await readFile(new URL('../src/lib/data/events.js', import.meta.url), 'utf8');
-  const page = await readFile(new URL('../src/routes/+page.svelte', import.meta.url), 'utf8');
+  const page = await readFeatureSources(["events/EventDetails.svelte", "workspace.css"]);
   assert.ok(events.includes('hasRequested: pendingRequests.some('));
   assert.ok(events.includes('(request) => request.user_id === userId)'));
   assert.ok(page.includes("selectedEvent.visibility === 'Private' && selectedEvent.hasRequested"));
@@ -61,14 +65,14 @@ test('private join requests show a disabled Requested state for the requester', 
 });
 
 test('validation toasts render above modal sheets and scrims', async () => {
-  const page = await readFile(new URL('../src/routes/+page.svelte', import.meta.url), 'utf8');
+  const page = await readFeatureSources(["workspace.css"]);
   assert.ok(page.includes('.scrim{position:fixed;inset:0;background:rgba(0,0,0,.38);z-index:10000;'));
   assert.ok(page.includes('.toast{position:fixed;z-index:10002;'));
 });
 
 
 test('notices bounce in and dismiss after one second', async () => {
-  const page = await readFile(new URL('../src/routes/+page.svelte', import.meta.url), 'utf8');
+  const page = await readFeatureSources(["HuddlWorkspace.svelte"]);
   assert.match(page, /function showNotice\(message\)[\s\S]*?\}, 1000\);/);
   assert.ok(page.includes('in:fly={{ y: 24, duration: 360, opacity: 0, easing: backOut }}'));
   assert.ok(page.includes('out:fly={{ y: 28, duration: 220, opacity: 0, easing: cubicIn }}'));
@@ -76,7 +80,7 @@ test('notices bounce in and dismiss after one second', async () => {
 });
 
 test('event completion is blocked before start and confirmed independently of ratings', async () => {
-  const page = await readFile(new URL('../src/routes/+page.svelte', import.meta.url), 'utf8');
+  const page = await readFeatureSources(["HuddlWorkspace.svelte","events/EventDetails.svelte"]);
   assert.ok(page.includes('eventStartTimestamp(selectedEvent) > Date.now()} onclick={finishSelectedEvent}'));
   assert.ok(page.includes('eventStartTimestamp(eventToFinish) > Date.now()'));
   assert.ok(page.includes("You can finish this event after its scheduled start time."));
@@ -86,7 +90,7 @@ test('event completion is blocked before start and confirmed independently of ra
 
 
 test('join-request result notice preserves the full event-full message', async () => {
-  const page = await readFile(new URL('../src/routes/+page.svelte', import.meta.url), 'utf8');
+  const page = await readFeatureSources(["HuddlWorkspace.svelte"]);
   assert.ok(page.includes("showNotice(decision === 'full' ? 'Event is full; request was declined' : 'Request accepted');"));
   assert.ok(!page.includes("showNotice(decision === 'full' ? 'Event is full);"));
 });
@@ -122,7 +126,7 @@ test('shared layout uses mobile-safe input sizing across all routes', async () =
 
 
 test('friend mutations serialize actions and disable all competing friend controls', async () => {
-  const page = await readFile(new URL('../src/routes/+page.svelte', import.meta.url), 'utf8');
+  const page = await readFeatureSources(["HuddlWorkspace.svelte", "friends/FriendsScreen.svelte"]);
   assert.equal((page.match(/if \(friendAction\) return;/g) ?? []).length, 4);
   assert.doesNotMatch(page, /if \(friendAction === key\) return;/);
   for (const expression of [
@@ -138,7 +142,7 @@ test('friend mutations serialize actions and disable all competing friend contro
 
 
 test('incoming friend request card keeps the profile, accept, and decline in separate columns', async () => {
-  const page = await readFile(new URL('../src/routes/+page.svelte', import.meta.url), 'utf8');
+  const page = await readFeatureSources(["workspace.css","friends/FriendsScreen.svelte"]);
   assert.match(
     page,
     /\.request-row\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)\s+auto\s+auto;/
@@ -146,7 +150,7 @@ test('incoming friend request card keeps the profile, accept, and decline in sep
   assert.match(page, /\.request-person\s*\{[^}]*min-width:\s*0;/);
   assert.match(page, /\.request-person \.friend-copy\s*\{[^}]*min-width:\s*0;/);
   assert.match(page, /\.request-action\s*\{[^}]*min-width:\s*60px;[^}]*white-space:\s*nowrap;/);
-  assert.match(page, /@media\s*\(max-width:\s*360px\)\s*\{\s*\.request-row\s*\{[^}]*gap:\s*6px;/);
+  assert.match(page, /@media\s*\(max-width:\s*360px\)\s*\{\s*(?:\.app-shell )?\.request-row\s*\{[^}]*gap:\s*6px;/);
   assert.match(page, /class="request-action accept"/);
   assert.match(page, /class="request-action decline"/);
 });
@@ -172,7 +176,7 @@ test('personal attendance stats ignore unreviewed memberships like public player
 
 test('notification and contact preferences save through one authenticated transaction', async () => {
   const profileData = await readFile(new URL('../src/lib/data/profile.js', import.meta.url), 'utf8');
-  const page = await readFile(new URL('../src/routes/+page.svelte', import.meta.url), 'utf8');
+  const page = await readFeatureSources(["HuddlWorkspace.svelte"]);
   const migration = await readFile(
     new URL('../supabase/migrations/20261127100000_make_profile_settings_save_atomic.sql', import.meta.url),
     'utf8'
