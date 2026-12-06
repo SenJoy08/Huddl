@@ -184,7 +184,7 @@
   <div class="event-discovery-tools">
     <div class="event-search">
       <Icon name="search" size={19}/>
-      <input bind:value={discoveryFilters.eventSearch} aria-label="Search games" placeholder="Search games, sports or locations" onpointerup={focusFormControl} ontouchend={focusFormControl} />
+      <input bind:value={discoveryFilters.eventSearch} aria-label="Search games" placeholder="Search games" onpointerup={focusFormControl} ontouchend={focusFormControl} />
       {#if discoveryFilters.eventSearch}
         <button type="button" class="event-search-clear" aria-label="Clear game search" onclick={() => discoveryFilters.eventSearch = ''}><Icon name="close" size={16}/></button>
       {/if}
