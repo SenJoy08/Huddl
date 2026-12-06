@@ -1,4 +1,5 @@
 <script>
+  import { colorForSport } from '#lib/data/sport-colors.js';
   import Sheet from '#lib/features/Sheet.svelte';
   import Icon from '#lib/components/Icon.svelte';
 
@@ -40,7 +41,7 @@
       <div><strong>{playerStats.rating === null ? '—' : playerStats.rating.toFixed(1)}</strong><span>Rating</span></div>
       <div><strong>{playerStats.attendance === null ? '—' : `${playerStats.attendance}%`}</strong><span>Attendance</span></div>
     </div>
-    <section class="panel"><div class="panel-head"><h2>Sports</h2></div>{#if selectedPlayerProfile.sports.length === 0}<div class="state-message">No sports added.</div>{:else}<div class="profile-sport-list">{#each selectedPlayerProfile.sports as sport, index}<div><strong>{sport}</strong><span>{selectedPlayerProfile.skills[index] ?? 'Intermediate'}</span></div>{/each}</div>{/if}</section>
+    <section class="panel"><div class="panel-head"><h2>Sports</h2></div>{#if selectedPlayerProfile.sports.length === 0}<div class="state-message">No sports added.</div>{:else}<div class="profile-sport-list">{#each selectedPlayerProfile.sports as sport, index}<div><strong class="sport-label {colorForSport(sport)}">{sport}</strong><span>{selectedPlayerProfile.skills[index] ?? 'Intermediate'}</span></div>{/each}</div>{/if}</section>
     <section class="panel"><div class="panel-head"><h2>Games by sport</h2></div>{#if playerStats.sports.length === 0}<div class="state-message">No completed games yet.</div>{:else}{@const maxPlayerSportGames = Math.max(...playerStats.sports.map((sport) => sport.games), 1)}{#each playerStats.sports as sport}<div class="bar-row"><div><span>{sport.name}</span><strong>{sport.games}</strong></div><div class="bar"><span style={`width:${Math.round((sport.games / maxPlayerSportGames) * 100)}%`}></span></div></div>{/each}{/if}</section>
   {/if}
 </Sheet>

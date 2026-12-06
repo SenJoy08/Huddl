@@ -1,4 +1,5 @@
 <script>
+  import { colorForSport } from '#lib/data/sport-colors.js';
   import Icon from '#lib/components/Icon.svelte';
   import { fade } from 'svelte/transition';
 
@@ -45,7 +46,7 @@
       <div class="profile-sports-list">
         {#each userProfile.sports as sport,i}
           <div class="sport-row">
-            <span>{sport}</span>
+            <span class="sport-label {colorForSport(sport)}">{sport}</span>
             <span class="sport-level">{userProfile.skills[i]}</span>
           </div>
         {/each}

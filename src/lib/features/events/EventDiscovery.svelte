@@ -1,5 +1,6 @@
 <script>
   import { eventStartTimestamp, toDateValue } from './local-date.js';
+  import { colorForSport } from '#lib/data/sport-colors.js';
   import Icon from '#lib/components/Icon.svelte';
   import EventCard from '#lib/components/EventCard.svelte';
   import { fade, fly, slide } from 'svelte/transition';
@@ -159,13 +160,13 @@
   <header class="toolbar"><div><p class="eyebrow">HUDDL</p><h1>Find your next game.</h1></div><div class="toolbar-actions"><button class="notification-button" aria-label="Notifications" onclick={openNotifications}><Icon name="bell" size={21}/>{#if unreadNotifications > 0}<span class="notification-dot">{unreadNotifications}</span>{/if}</button><button class="avatar {avatarColorForId(session?.id ?? userProfile.name)}" aria-label="Profile" onclick={() => navigate('profile')}>{session?.name?.[0]?.toUpperCase() ?? 'S'}</button></div></header>
   <div class="filters home-filters">
     <button class:chosen={discoveryFilters.filter === 'All'} onclick={() => chooseHomeFilter('All')}>All</button>
-    <button class="esports-filter-button" class:chosen={homeFilterIsEsports && discoveryFilters.filter === 'Esports'} onclick={toggleHomeEsports}>Esports <span aria-hidden="true">⌄</span></button>
-    <button class="sports-filter-button" class:chosen={discoveryFilters.filter !== 'All' && !homeFilterIsEsports} onclick={toggleHomeSports}>Sports <span aria-hidden="true">⌄</span></button>
+    <button class="esports-filter-button" aria-expanded={discoveryFilters.homeEsportsOpen} class:chosen={homeFilterIsEsports} onclick={toggleHomeEsports}>Esports <span aria-hidden="true">⌄</span></button>
+    <button class="sports-filter-button" aria-expanded={discoveryFilters.homeSportsOpen} class:chosen={discoveryFilters.filter !== 'All' && !homeFilterIsEsports} onclick={toggleHomeSports}>Sports <span aria-hidden="true">⌄</span></button>
   </div>
   {#if discoveryFilters.homeSportsOpen}
     <div class="home-filter-popover home-sports-popover" transition:slide={{ duration: 170 }}>
       {#each sports.slice(1) as sport (sport)}
-        <button class="home-filter-option sports-option" class:selected-choice={discoveryFilters.filter === sport} onclick={() => chooseHomeFilter(sport)}>{sport}<span class="choice-check">{discoveryFilters.filter === sport ? '✓' : ''}</span></button>
+        <button class="home-filter-option sports-option {colorForSport(sport)}" class:selected-choice={discoveryFilters.filter === sport} onclick={() => chooseHomeFilter(sport)}>{sport}<span class="choice-check">{discoveryFilters.filter === sport ? '✓' : ''}</span></button>
       {/each}
     </div>
   {:else if discoveryFilters.homeEsportsOpen}
@@ -183,7 +184,7 @@
   <div class="event-discovery-tools">
     <div class="event-search">
       <Icon name="search" size={19}/>
-      <input bind:value={discoveryFilters.eventSearch} aria-label="Search games" placeholder="Search games, sports or locations" onpointerup={focusFormControl} ontouchend={focusFormControl} />
+      <input bind:value={discoveryFilters.eventSearch} aria-label="Search games" placeholder="Search games" onpointerup={focusFormControl} ontouchend={focusFormControl} />
       {#if discoveryFilters.eventSearch}
         <button type="button" class="event-search-clear" aria-label="Clear game search" onclick={() => discoveryFilters.eventSearch = ''}><Icon name="close" size={16}/></button>
       {/if}

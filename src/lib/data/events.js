@@ -1,4 +1,5 @@
 import { supabase } from '#lib/supabase/client.js';
+import { colorForSport } from './sport-colors.js';
 
 /** @param {string} requestId */
 export async function loadPendingRequester(requestId) {
@@ -17,18 +18,6 @@ export async function loadPendingRequester(requestId) {
 /** @typedef {{ id: string, display_name: string|null, handle: string|null }} ProfileRow */
 
 /** @typedef {{ id: string, eventType: 'sport' | 'esports', sport: string, gameId?: string, title: string, date: string, dateValue: string, time: string, location: string, host: string, hostId: string, members: number, capacity: number, skill: string, color: string, description: string, visibility: string, status: string, pendingRequests: number, pendingRequestId?: string|null, hasRequested: boolean, isMember: boolean, ratingsSubmitted?: boolean, platform?: string|null, gameMode?: string|null, memberProfiles?: { id:string,name:string,handle:string,color:string }[] }} HuddlEvent */
-
-/** @type {Record<string, string>} */
-const COLOR_BY_SPORT = {
-  Football: 'blue',
-  Badminton: 'peach',
-  Basketball: 'lavender'
-};
-
-/** @param {string} sport */
-function colorForSport(sport) {
-  return COLOR_BY_SPORT[sport] ?? 'mint';
-}
 
 /** @param {string} id */
 function colorForId(id) {

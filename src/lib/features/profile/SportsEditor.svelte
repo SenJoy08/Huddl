@@ -1,4 +1,5 @@
 <script>
+  import { colorForSport } from '#lib/data/sport-colors.js';
   import Sheet from '#lib/features/Sheet.svelte';
   import Icon from '#lib/components/Icon.svelte';
 
@@ -19,7 +20,7 @@
   <div class="sheet-head"><div><p class="eyebrow">YOUR PLAY</p><h2>Edit sports</h2></div><button class="round" aria-label="Close" onclick={() => profileSheet = null}><Icon name="close" size={20}/></button></div>
   <div class="sport-grid profile-sport-grid selection-grid">
     {#each sports.slice(1) as sport}
-      <button type="button" class:selected={sportsDraft.includes(sport)} onclick={() => toggleProfileSport(sport)}>{sport}<span>{sportsDraft.includes(sport) ? '✓' : '+'}</span></button>
+      <button type="button" class="sport-option-color {colorForSport(sport)}" class:selected={sportsDraft.includes(sport)} onclick={() => toggleProfileSport(sport)}>{sport}<span>{sportsDraft.includes(sport) ? '✓' : '+'}</span></button>
     {/each}
   </div>
   {#if sportsDraft.length}

@@ -1,3 +1,7 @@
+<script>
+  import '#lib/components/sport-colors.css';
+</script>
+
 <svelte:head>
   <title>Huddl</title>
   <meta name="description" content="Find people to play with." />
