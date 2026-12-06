@@ -29,6 +29,6 @@
   <h2>8. Age and changes</h2>
   <p>Huddl's initial release is intended for adults aged 18 or older. If we learn that a minor has supplied personal information, we will review the account and appropriate removal steps. We may update this policy as the service changes and will update the date above.</p>
   <h2>9. Contact</h2>
-  <p>For privacy questions, data requests or account deletion, contact the Huddl maintainer using the user support email listed on Huddl's Google sign-in consent screen. Do not post passwords, access tokens or personal data in public issue trackers.</p>
+  <p>For privacy questions, data requests or account deletion, email the Huddl maintainer at <a href="mailto:sanjayshashibushan@gmail.com">sanjayshashibushan@gmail.com</a>. Do not post passwords, access tokens or personal data in public issue trackers.</p>
   <p><a href="/terms">Read the terms of service.</a></p>
 </LegalPage>

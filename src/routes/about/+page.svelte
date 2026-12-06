@@ -8,5 +8,5 @@
   <h2>Sign in with Google</h2>
   <p>Huddl uses Google sign-in to create or authenticate your account and obtain basic account information such as your email and name. Read our <a href="/privacy">privacy policy</a> for details and our <a href="/terms">terms of service</a> before using Huddl.</p>
   <p><a href="/login">Continue to Huddl sign-in</a></p>
-  <p>Built and maintained by Sanjay Shashibushan.</p>
+  <p>Built and maintained by Sanjay Shashibushan. For support, email <a href="mailto:sanjayshashibushan@gmail.com">sanjayshashibushan@gmail.com</a>.</p>
 </LegalPage>

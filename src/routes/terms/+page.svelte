@@ -21,5 +21,5 @@
   <h2>7. Suspension, termination and changes</h2>
   <p>You can stop using Huddl at any time and request account deletion through support. Huddl may restrict access for misuse, safety or security reasons. We may revise these terms as the service develops and will update the date above. Applicable mandatory legal rights remain unaffected.</p>
   <h2>8. Contact</h2>
-  <p>For support, safety concerns or account requests, contact the maintainer through the user support email listed on Huddl's Google sign-in consent screen.</p>
+  <p>For support, safety concerns or account requests, email the maintainer at <a href="mailto:sanjayshashibushan@gmail.com">sanjayshashibushan@gmail.com</a>.</p>
 </LegalPage>
