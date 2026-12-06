@@ -4,6 +4,34 @@ Baseline: aedecd27412451d023fb7b6954b8aee415e4377e
 Branch: v2-migration-reconciliation
 PR: https://github.com/SenJoy08/Huddl/pull/1
 
+## Google-only account creation for the initial release
+
+`/login` is the Google-first entry point for new and returning users. `/signup` redirects there. Existing email/password users can expand the legacy sign-in section and request a password reset. The browser still uses Supabase-managed PKCE. The account's saved sports setup determines whether it opens onboarding. No existing account or identity rows are changed by the migration.
+
+### Activate on staging after approval
+
+From this branch with Supabase CLI 3.5.0, review the migration ledger and dry-run output. The new migration is `20261206001944_restrict_public_registration_to_google.sql`. The three preceding refactor migrations can also appear if staging still needs them. Investigate any other differences before approving the push.
+
+```powershell
+supabase migration list --remote=plyxzlcviczodyhchaev
+supabase db push --remote=plyxzlcviczodyhchaev --dry-run --skip-vault
+supabase db push --remote=plyxzlcviczodyhchaev --skip-vault
+supabase migration list --remote=plyxzlcviczodyhchaev
+```
+
+After the database push, make the following changes in the staging Supabase dashboard. Prefer these targeted changes over `supabase config push`, which can apply unrelated local Auth settings. [Supabase CLI v3 migration guide](https://supabase.com/docs/guides/local-development/cli/migrating-to-v3)
+
+1. In **Authentication → Sign In / Providers**, leave **Allow new users to sign up** enabled. Keep **Email** enabled with email confirmation and leave the existing SMTP configuration and templates in place for legacy recovery. Keep **Phone**, **Allow anonymous sign-ins**, and **Allow manual linking** off. Google should be the only enabled external registration provider.
+2. In **Authentication → Sign In / Providers → Google**, verify the enabled provider and its existing credentials. In Google Cloud, the authorized redirect URI must match the Supabase callback shown there, typically `https://plyxzlcviczodyhchaev.supabase.co/auth/v1/callback`. In **Authentication → URL Configuration**, allow the staging app's exact `/auth/callback` and `/reset-password` URLs. [Supabase Google OAuth](https://supabase.com/docs/guides/auth/social-sign-in/auth-google)
+3. In **Authentication → Auth Hooks**, enable **Before User Created** with type **Postgres**. Select schema `private` and function `require_google_registration`. Its URI is `pg-functions://postgres/private/require_google_registration`. Confirm it is active before serving the matching Preview build. The hook uses Auth-generated provider metadata and grants execution to the Auth service role. [Supabase Auth Hooks](https://supabase.com/docs/guides/auth/auth-hooks/before-user-created-hook)
+4. Verify a new Google user completes onboarding, then returns to their original profile on the next sign-in. Separately record the ID of an existing, confirmed legacy test account and sign in with Google using the same verified email. Confirm the user ID is identical, the Google identity is attached, and there is still one profile with the same saved data. Use Supabase's automatic linking and leave legacy login and recovery available. [Supabase identity linking](https://supabase.com/docs/guides/auth/auth-identity-linking)
+5. Test cancellation and verify the public email signup API rejects creation with the hook message. Confirm legacy password sign-in and SMTP recovery using staging test accounts.
+
+### Local evidence
+
+Supabase CLI v3 replayed the migrations in a disposable stack with the hook active. The live local Auth API rejected password and OTP email creation, phone registration, and anonymous registration. Legacy password sign-in, logout, Mailpit delivery and single-use PKCE recovery passed. All four integration results, 62 pgTAP assertions, database lint and advisors, 22 app regressions, Svelte check, build and npm audit passed. A 360 px Edge smoke test passed for the redirect, legacy sign-in UI, logout, and mocked Google PKCE cancellation, errors, onboarding and returning-user profile reuse. The browser test used synthetic local sessions. Genuine hosted Google OAuth and same-email identity linking remain staging gates.
+
+
 ## December 6 refactor verification
 
 The feature branch was synchronized at `84dd16bacb230a344610cddc3abb02dd0c60399c`. The pre-refactor release gates below remain the staging and production checklist. The post-release backlog remains in `POST-RELEASE-BACKLOG.md`.
@@ -65,7 +93,7 @@ Verify real Android/iOS browsers, live Google and email-first account linking, n
 User reports local build and previous functional checks passing (friends, chat, profile, settings and stats). Authentication email delivery and password change have not been demonstrated. This is a targeted repository and prior QA review, not a fresh full runtime or database security audit. Hosted project state and migration history have not been verified. The branch contains 62 migration files, one regression test file, and no GitHub Actions workflow at the baseline.
 
 ## Release gates
-- [ ] Local password recovery and signup confirmation, including expired links, PKCE handling, existing-session edge cases, and retry behaviour.
+- [ ] Legacy password recovery, including expired links, PKCE handling, existing-session edge cases, and retry behaviour.
 - [ ] Event lifecycle: edit, cancel, complete, leave, capacity and concurrent joins.
 - [ ] Ratings: host-only attendance, participant star ratings, partial submissions and retry, stats consistency.
 - [ ] Discovery: search, filters, sorting, empty states, stale events.
@@ -76,7 +104,7 @@ User reports local build and previous functional checks passing (friends, chat, 
 - [ ] Reconcile migration history against hosted staging; inspect pending migrations and run dry-run before applying. Never reset hosted databases.
 - [ ] Staging security: test unauthenticated access, cross-account access, private event details, profile contacts, chat membership, direct table writes, RPC permissions.
 - [ ] Configure Vercel Preview with staging project URL and publishable key; never expose service-role keys.
-- [ ] Configure staging Auth redirects and SMTP; verify delivery and complete online two-account QA.
+- [ ] Verify staging Auth redirects, Google-only creation, automatic linking, and legacy SMTP recovery with test accounts.
 - [ ] Update deployment documentation with verified configuration and recovery steps.
 - [ ] Back up production and verify migration compatibility; plan rollback (application rollback alone cannot reverse schema changes).
 - [ ] Obtain explicit production release approval; apply compatible production migrations, merge PR, deploy, verify domain/HTTPS and smoke test.
@@ -85,4 +113,4 @@ User reports local build and previous functional checks passing (friends, chat, 
 Freeze new features. Pagination improvements (chat, discovery, event listings), larger architectural refactors and cosmetic changes without functional impact can be deferred. Production changes and PR merge require explicit approval. The release is not certified until staging checks pass.
 
 ## Immediate next step
-Run local Supabase status, identify the local email testing URL, verify recovery email and link in the requesting browser, then complete the remaining local functional checks. The local config currently disables signup email confirmations, so a genuine confirmation-required test needs a controlled local configuration or staging.
+Use the Google-only staging activation checklist above. Keep the previous refactor release gates in scope for Preview verification.

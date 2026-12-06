@@ -12,7 +12,11 @@
       // The browser client owns PKCE URL processing. Do not exchange the
       // same single-use authorization code again after initialization.
       if (params.has('error') || params.has('error_code')) {
-        throw new Error('Sign-in was cancelled or the confirmation link is invalid.');
+        error = params.get('error') === 'access_denied'
+          ? 'Sign-in was cancelled or denied. You can try again.'
+          : 'Sign-in could not be completed. Return to sign-in and try again.';
+        loading = false;
+        return;
       }
 
       const { data: sessionData, error: sessionError } = await supabase.auth.getSession();

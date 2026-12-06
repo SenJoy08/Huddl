@@ -24,7 +24,7 @@ async function syntheticUser() {
   const client = createClient(url, key, options);
   const signIn = result(await client.auth.signInWithPassword({ email, password }));
   await client.realtime.setAuth(signIn.session.access_token);
-  return { id: user.id, client };
+  return { id: user.id, email, client };
 }
 
 async function waitFor(check, description) {
@@ -155,13 +155,27 @@ test('authenticated API enforces membership privacy, sender identity and concurr
   }
 });
 
-async function emailCallback(recipient, type) {
+test('public email, phone and anonymous creation are rejected', { timeout: 30000 }, async () => {
+  const email = `blocked-${randomUUID()}@example.com`;
+  const emailAttempt = await anonymous.auth.signUp({
+    email, password, options: { data: { provider: 'google', app_metadata: { provider: 'google' } } }
+  });
+  assert.equal(emailAttempt.error?.status, 403);
+  assert.match(emailAttempt.error.message, /Use Google to create a Huddl account/);
+  assert.equal(emailAttempt.data.user, null);
+
+  const otpAttempt = await anonymous.auth.signInWithOtp({ email, options: { shouldCreateUser: true } });
+  assert.equal(otpAttempt.error?.status, 403);
+  assert.match(otpAttempt.error.message, /Use Google to create a Huddl account/);
+  assert.equal((await anonymous.auth.signUp({ phone: '+12025550129', password })).error?.code, 'phone_provider_disabled');
+  assert.equal((await anonymous.auth.signInAnonymously()).error?.code, 'anonymous_provider_disabled');
+});
+
+async function recoveryCallback(recipient) {
   const entry = await waitFor(async () => {
     const response = await fetch(new URL('/api/v1/search?query=' + encodeURIComponent('to:' + recipient), mail));
     assert.ok(response.ok);
-    return (await response.json()).messages?.find((message) => type === 'signup'
-      ? /confirm/i.test(message.Subject)
-      : /reset/i.test(message.Subject));
+    return (await response.json()).messages?.find((message) => /reset/i.test(message.Subject));
   }, 'Expected email did not arrive in Mailpit');
   const message = await (await fetch(new URL('/api/v1/message/' + entry.ID, mail))).json();
   const html = (message.HTML ?? '') + (message.Text ?? '');
@@ -175,32 +189,25 @@ async function emailCallback(recipient, type) {
   return new URL(callback);
 }
 
-test('email verification and PKCE recovery require valid links even with a separate existing login', { timeout: 60000 }, async () => {
-  const email = `recovery-${randomUUID()}@example.com`;
-  const client = createClient(url, key, options);
-  const redirect = 'http://127.0.0.1:5191';
-  const signup = result(await client.auth.signUp({ email, password, options: { emailRedirectTo: redirect + '/auth/callback' } }));
-  assert.equal(signup.session, null);
-  const confirmation = await emailCallback(email, 'signup');
-  const confirmationCode = confirmation.searchParams.get('code');
-  assert.ok(confirmationCode);
-  const signedIn = result(await client.auth.exchangeCodeForSession(confirmationCode));
-  assert.equal(signedIn.user.id, signup.user.id);
-  assert.ok((await client.auth.exchangeCodeForSession(confirmationCode)).error);
+test('legacy login, logout and single-use PKCE recovery still work', { timeout: 60000 }, async () => {
+  const { id, email, client } = await syntheticUser();
+  const redirect = 'http://127.0.0.1:5193';
+  assert.equal(result(await client.auth.getSession()).session.user.id, id);
   result(await client.auth.signOut());
+  assert.equal(result(await client.auth.getSession()).session, null);
 
   const unrelated = await syntheticUser();
   assert.equal(await redeemRecoveryLink(unrelated.client.auth, new URL(redirect + '/reset-password?error_code=otp_expired')), null);
   assert.equal(result(await unrelated.client.auth.getSession()).session.user.id, unrelated.id);
 
   result(await client.auth.resetPasswordForEmail(email, { redirectTo: redirect + '/reset-password' }));
-  const recovery = await emailCallback(email, 'recovery');
+  const recovery = await recoveryCallback(email);
   const recovered = await redeemRecoveryLink(client.auth, recovery);
-  assert.equal(recovered?.user.id, signup.user.id);
+  assert.equal(recovered?.user.id, id);
   assert.equal(await redeemRecoveryLink(client.auth, recovery), null);
   const newPassword = password + '-updated';
   result(await client.auth.updateUser({ password: newPassword }));
   result(await client.auth.signOut());
   assert.ok((await client.auth.signInWithPassword({ email, password })).error);
-  assert.equal(result(await client.auth.signInWithPassword({ email, password: newPassword })).user.id, signup.user.id);
+  assert.equal(result(await client.auth.signInWithPassword({ email, password: newPassword })).user.id, id);
 });

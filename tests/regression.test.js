@@ -206,10 +206,12 @@ test('authentication callback reports network failures instead of remaining on l
   assert.match(callback, /This confirmation link is invalid or has expired/);
 });
 
-test('signup confirmation instructions are announced as a status, not an error', async () => {
-  const signup = await readFile(new URL('../src/routes/signup/+page.svelte', import.meta.url), 'utf8');
-  assert.match(signup, /notice = 'Account created\. Check your email to confirm your account, then use the link to finish setup\.'/);
-  assert.match(signup, /<p class="notice" role="status">\{notice\}<\/p>/);
+test('old signup redirects to sign-in and legacy recovery feedback is announced', async () => {
+  const signup = await readFile(new URL('../src/routes/signup/+page.server.js', import.meta.url), 'utf8');
+  const login = await readFile(new URL('../src/routes/login/+page.svelte', import.meta.url), 'utf8');
+  assert.match(signup, /redirect\(307, '\/login'\)/);
+  assert.match(login, /<details class="legacy">[\s\S]*?Forgot password\?/);
+  assert.match(login, /<p class="notice" role="status">\{notice\}<\/p>/);
 });
 
 test('local Supabase auth redirect allowlist includes the actual Vite development origins', async () => {
@@ -226,15 +228,13 @@ test('browser callback delegates PKCE exchange to client initialization', async 
   assert.match(callback, /supabase\.auth\.getUser\(\)/);
 });
 
- test('Google OAuth uses the existing callback and is available on both auth pages', async () => {
+test('Google OAuth uses the existing callback and the sole registration entry point', async () => {
   const session = await readFile(new URL('../src/lib/auth/session.js', import.meta.url), 'utf8');
   assert.match(session, /signInWithOAuth\(\{/);
   assert.match(session, /provider: 'google'/);
   assert.ok(session.includes('${window.location.origin}/auth/callback'));
-  for (const route of ['login', 'signup']) {
-    const page = await readFile(new URL('../src/routes/' + route + '/+page.svelte', import.meta.url), 'utf8');
-    assert.ok(page.includes('Continue with Google'));
-    assert.ok(page.includes('await signInWithGoogle()'));
-    assert.ok(page.includes('disabled={loading || googleLoading}'));
-  }
+  const page = await readFile(new URL('../src/routes/login/+page.svelte', import.meta.url), 'utf8');
+  assert.match(page, /Continue with Google[\s\S]*?<details class="legacy">/);
+  assert.match(page, /await signInWithGoogle\(\)/);
+  assert.doesNotMatch(page + session, /auth\.signUp\(/);
 });

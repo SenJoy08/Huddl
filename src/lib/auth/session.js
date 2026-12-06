@@ -19,21 +19,6 @@ export async function getSession() {
 }
 
 /**
- * Sign up a user.
- * @param {string} email
- * @param {string} password
- * @param {object} [options]
- * @returns {Promise<import('@supabase/supabase-js').AuthResponse>}
- */
-export async function signUp(email, password, options = {}) {
-  return await supabase.auth.signUp({
-    email,
-    password,
-    options,
-  });
-}
-
-/**
  * Sign in a user.
  * @param {string} email
  * @param {string} password

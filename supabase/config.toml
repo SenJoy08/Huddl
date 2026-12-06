@@ -218,8 +218,8 @@ web3 = 30
 # secret = ""
 
 [auth.email]
-# Allow/disallow the email provider. When false, users can't sign up or sign in with email.
-# To block new signups only, set enable_signup = false under [auth] instead.
+# Keep the email provider for legacy sign-in and password recovery.
+# The Before User Created hook enforces Google-only public registration.
 enabled = true
 # If enabled, a user will be required to confirm any email change on both the old, and new email
 # addresses. If disabled, only the new email is required to confirm.
@@ -279,10 +279,10 @@ max_frequency = "5s"
 # Force log out if the user has been inactive longer than the specified duration.
 # inactivity_timeout = "8h"
 
-# This hook runs before a new user is created and allows developers to reject the request based on the incoming user object.
-# [auth.hook.before_user_created]
-# enabled = true
-# uri = "pg-functions://postgres/auth/before-user-created-hook"
+# Allow public registrations only through Google without blocking existing accounts.
+[auth.hook.before_user_created]
+enabled = true
+uri = "pg-functions://postgres/private/require_google_registration"
 
 # This hook runs before a token is issued and allows you to add additional claims based on the authentication method used.
 # [auth.hook.custom_access_token]

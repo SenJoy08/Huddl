@@ -3,6 +3,7 @@
 These items are deferred until after the initial release. They do not waive existing security or release gates.
 
 ## High priority
+- [ ] Track verified Google identity linking for existing legacy accounts before retiring email/password login and recovery. Keep the same user IDs and profiles. Handle users without a matching verified Google email individually.
 - [ ] Add account security settings allowing Google-created accounts to set or change a password securely, retaining the same user ID and profile. Verify email/password login afterward.
 - [ ] Verify password recovery for Google-created accounts, including same-account retention and expired links.
 
