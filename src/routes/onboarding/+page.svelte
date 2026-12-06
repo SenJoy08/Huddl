@@ -1,4 +1,5 @@
 <script>
+  import { colorForSport } from '#lib/data/sport-colors.js';
   import { goto } from '$app/navigation';
   import { onMount } from 'svelte';
   import AuthShell from '#lib/components/AuthShell.svelte';
@@ -113,7 +114,7 @@
   <section class="setup" aria-busy={saving}>
     <div class="sport-grid selection-grid">
       {#each sports as sport}
-        <button class:selected={selected.includes(sport)} type="button" onclick={() => toggleSport(sport)}>{sport}<span>{selected.includes(sport) ? '✓' : '+'}</span></button>
+        <button class={colorForSport(sport)} class:selected={selected.includes(sport)} type="button" onclick={() => toggleSport(sport)}>{sport}<span>{selected.includes(sport) ? '✓' : '+'}</span></button>
       {/each}
     </div>
 
@@ -137,5 +138,5 @@
 </AuthShell>
 
 <style>
-  .setup{margin-top:21px}.sport-grid{display:grid;grid-template-columns:1fr 1fr;gap:9px}.sport-grid button{border:2px solid #171717;border-radius:17px;background:#fff;padding:13px 12px;display:flex;justify-content:space-between;align-items:center;text-align:left;font:900 12px Quicksand;box-shadow:-3px 4px 0 #ddd}.sport-grid button.selected{background:#e9e5ff;box-shadow:-3px 4px 0 #a1a2a4}.sport-grid span{font-size:14px}.levels{margin-top:22px}.section-head{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:9px}.section-head h2{margin:0;font:900 17px Nunito}.section-head span{color:#777;font:700 10px Quicksand}.level-row{padding:11px 0;border-top:1px solid #ddd}.level-row>strong{display:block;font:900 12px Quicksand;margin-bottom:8px}.level-row>div{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}.level-row button{border:1.5px solid #171717;border-radius:11px;background:#fff;padding:8px 4px;font:800 9px Quicksand}.level-row button.active{background:#dcecff}.primary,.skip,.logout{width:100%;border:2px solid #171717;border-radius:17px;padding:13px;font:900 12px Quicksand;margin-top:15px}.primary:disabled,.skip:disabled,.logout:disabled{opacity:.55;cursor:not-allowed}.primary{background:#171717;color:#fff;box-shadow:-4px 5px 0 #a1a2a4}.skip{background:#fff;margin-top:10px}.logout{border:0;background:transparent;color:#888;padding:8px;margin-top:8px}.error{color:#a13d3d;font:800 11px Quicksand;margin:13px 0 0}
+  .setup{margin-top:21px}.sport-grid{display:grid;grid-template-columns:1fr 1fr;gap:9px}.sport-grid button{border:2px solid #171717;border-radius:17px;background:var(--sport-pastel,#fff);padding:13px 12px;display:flex;justify-content:space-between;align-items:center;text-align:left;font:900 12px Quicksand;box-shadow:-3px 4px 0 #ddd}.sport-grid button.selected{background:var(--sport-pastel,#e9e5ff);box-shadow:-3px 4px 0 #a1a2a4}.sport-grid span{font-size:14px}.levels{margin-top:22px}.section-head{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:9px}.section-head h2{margin:0;font:900 17px Nunito}.section-head span{color:#777;font:700 10px Quicksand}.level-row{padding:11px 0;border-top:1px solid #ddd}.level-row>strong{display:block;font:900 12px Quicksand;margin-bottom:8px}.level-row>div{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}.level-row button{border:1.5px solid #171717;border-radius:11px;background:#fff;padding:8px 4px;font:800 9px Quicksand}.level-row button.active{background:#dcecff}.primary,.skip,.logout{width:100%;border:2px solid #171717;border-radius:17px;padding:13px;font:900 12px Quicksand;margin-top:15px}.primary:disabled,.skip:disabled,.logout:disabled{opacity:.55;cursor:not-allowed}.primary{background:#171717;color:#fff;box-shadow:-4px 5px 0 #a1a2a4}.skip{background:#fff;margin-top:10px}.logout{border:0;background:transparent;color:#888;padding:8px;margin-top:8px}.error{color:#a13d3d;font:800 11px Quicksand;margin:13px 0 0}
 </style>
