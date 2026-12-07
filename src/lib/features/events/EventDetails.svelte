@@ -69,6 +69,6 @@
   {:else if eventStartTimestamp(selectedEvent) <= Date.now()}
     <div class="state-message">This event has already started.</div>
   {:else}
-    <div class="join-actions"><button class="primary" disabled={Boolean(eventAction)} onclick={joinSelectedEvent}>{eventAction === 'join' ? (selectedEvent.visibility === 'Private' ? 'Sending request…' : 'Joining…') : selectedEvent.visibility === 'Private' ? 'Request to join' : 'Join game'}</button></div>
+    <div class="join-actions" data-tour="join-game"><button class="primary" disabled={Boolean(eventAction)} onclick={joinSelectedEvent}>{eventAction === 'join' ? (selectedEvent.visibility === 'Private' ? 'Sending request…' : 'Joining…') : selectedEvent.visibility === 'Private' ? 'Request to join' : 'Join game'}</button></div>
   {/if}
 </main>

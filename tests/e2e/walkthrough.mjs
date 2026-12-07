@@ -1,0 +1,181 @@
+// Run against a loopback app and Supabase. PLAYWRIGHT_MODULE_PATH can point to a local playwright-core installation.
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { mkdir } from 'node:fs/promises';
+import { createRequire } from 'node:module';
+import { createClient } from '@supabase/supabase-js';
+import { WALKTHROUGH_STEPS } from '../../src/lib/features/walkthrough/walkthrough-steps.js';
+
+const { HUDDL_TEST_URL, HUDDL_TEST_ADMIN_KEY, PLAYWRIGHT_MODULE_PATH, HUDDL_BROWSER_EXECUTABLE } = process.env;
+const app = new URL(process.env.HUDDL_TEST_APP_URL ?? 'http://127.0.0.1:5174');
+const api = new URL(HUDDL_TEST_URL);
+const loopback = (url) => ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname);
+assert.ok(loopback(api) && loopback(app), 'Use local test infrastructure');
+const require = createRequire(import.meta.url);
+const { chromium } = require(PLAYWRIGHT_MODULE_PATH ?? 'playwright-core');
+const admin = createClient(api.href, HUDDL_TEST_ADMIN_KEY, {auth:{persistSession:false,autoRefreshToken:false}});
+const email = `walkthrough-${randomUUID()}@example.com`;
+const password = `Synthetic-QA9!-${randomUUID()}`;
+const { data, error } = await admin.auth.admin.createUser({email,password,email_confirm:true,user_metadata:{display_name:'Walkthrough QA'}});
+assert.ifError(error);
+const outcomeKey = 'huddl:walkthrough:v1:' + data.user.id;
+const browser = await chromium.launch({executablePath:HUDDL_BROWSER_EXECUTABLE,headless:true});
+const screenshots = 'output/walkthrough';
+await mkdir(screenshots,{recursive:true});
+let phase = '';
+
+try {
+  for (const width of [320,360,390,430,1024]) {
+    const context = await browser.newContext({viewport:{width,height:width === 320 ? 640 : 800},isMobile:width < 500,hasTouch:width < 500,reducedMotion:width === 430 ? 'reduce' : 'no-preference'});
+    const page = await context.newPage();
+    const mutations = [];
+    const pageErrors = [];
+    page.on('pageerror',error=>pageErrors.push(error.message));
+    let duringTour = false;
+    await page.route('**/rest/v1/**',async route=>{
+      const request = route.request();
+      const url = new URL(request.url());
+      assert.equal(url.origin,api.origin);
+      if (duringTour && !['GET','HEAD','OPTIONS'].includes(request.method()) && !url.pathname.startsWith('/rest/v1/rpc/get_')) {
+        mutations.push(request.method() + ' ' + url.pathname);
+        await route.abort();
+      } else if (width === 320 && url.pathname.endsWith('/get_discoverable_events')) {
+        await route.fulfill({json:[]});
+      } else await route.continue();
+    });
+
+    phase = width + ' login';
+    await page.goto(new URL('/login',app).href,{waitUntil:'networkidle'});
+    await page.getByText('Existing email and password accounts',{exact:true}).click();
+    await page.locator('input[type=email]').fill(email);
+    await page.locator('input[type=password]').fill(password);
+    await page.getByRole('button',{name:'Log in',exact:true}).click();
+    const workspace = page.locator('.app-shell:not([data-tour-scene])');
+    const dialog = page.getByRole('dialog');
+    const step = (id) => page.locator(`[data-tour-step="${id}"]`);
+    let preservedQuery;
+    if (width === 320) {
+      await page.waitForURL('**/onboarding');
+      await page.getByRole('button',{name:/^Football/}).click();
+      await page.getByRole('button',{name:'Finish setup'}).click();
+      await step('welcome').waitFor();
+      duringTour = true;
+    } else {
+      await page.waitForURL(app.href);
+      await workspace.getByRole('heading',{name:'Find your next game.'}).waitFor();
+      assert.equal(await dialog.count(),0,'Returning users must start on Home');
+      preservedQuery = 'Park';
+      await workspace.getByRole('textbox',{name:'Search games'}).fill(preservedQuery);
+      await workspace.getByRole('button',{name:'Profile',exact:true}).first().click();
+      const replay = workspace.getByRole('button',{name:/App walkthrough/});
+      await replay.click();
+      await step('welcome').waitFor();
+      duringTour = true;
+      if (width === 360) {
+        await page.keyboard.press('Tab');
+        assert.ok(await dialog.evaluate(el=>el.contains(document.activeElement)));
+        await page.keyboard.press('Escape');
+        await dialog.waitFor({state:'hidden'});
+        assert.ok(await replay.evaluate(el=>el===document.activeElement));
+        assert.equal(await page.evaluate(key=>localStorage.getItem(key),outcomeKey),'skipped');
+        await replay.click();
+        await step('welcome').waitFor();
+      }
+    }
+
+    async function bounds(id, hasTarget) {
+      await page.waitForFunction(({id,hasTarget})=>{
+        const card = document.querySelector(`[data-tour-step="${id}"]`);
+        const spot = document.querySelector('[data-tour-spotlight]');
+        if (!card || Boolean(spot) !== hasTarget) return false;
+        const rect = card.getBoundingClientRect();
+        if (rect.left < 0 || rect.top < 0 || rect.right > innerWidth || rect.bottom > innerHeight) return false;
+        const controlsFit = [...card.querySelectorAll('button')].every(button => {
+          const control = button.getBoundingClientRect();
+          return control.top >= rect.top && control.bottom <= rect.bottom;
+        });
+        if (!controlsFit) return false;
+        if (!spot) return true;
+        const anchor = spot.getBoundingClientRect();
+        return rect.right <= anchor.left || rect.left >= anchor.right || rect.bottom <= anchor.top || rect.top >= anchor.bottom;
+      },{id,hasTarget},{timeout:6000});
+    }
+
+    for (const definition of WALKTHROUGH_STEPS) {
+      const id = definition.id;
+      phase = width + ' ' + id;
+      await step(id).waitFor();
+      await bounds(id,Boolean(definition.target));
+      assert.ok(await workspace.evaluate(el=>el.hidden && el.inert));
+      if (id === 'cards' && width === 320) {
+        await page.locator('[data-tour-scene] [data-tour="event-card"]').filter({hasText:'Example · Park football'}).waitFor();
+        // A missing target should not hide the controls or block progress.
+        await page.locator('[data-tour-scene] [data-tour="event-card"]').evaluate(el=>el.style.display='none');
+        await bounds(id,false);
+      }
+      if (id === 'cards' && width === 390) {
+        const before = await page.locator('[data-tour-spotlight]').boundingBox();
+        await page.evaluate(()=>window.scrollBy(0,40));
+        await page.waitForFunction(y => {
+          const rect = document.querySelector('[data-tour-spotlight]')?.getBoundingClientRect();
+          return rect && Math.abs(rect.top-y)>10;
+        },before.y,{timeout:4000});
+        await bounds(id,true);
+      }
+      if (definition.action) {
+        await dialog.getByRole('button',{name:definition.action.label,exact:true}).click();
+        const alternateMarker = {
+          filters:'[data-tour="advanced-filters"]',
+          access:'[data-tour="join-game"]',
+          create:'[data-tour="event-editor"]',
+          events:'[aria-label="Event lists"] [aria-selected="true"]',
+          profile:'[data-tour="profile-quick-access"]'
+        }[id];
+        const marker = page.locator('[data-tour-scene] ' + alternateMarker);
+        await marker.waitFor();
+        await bounds(id,true);
+        if (id === 'access') {
+          assert.match(await marker.innerText(),/Request to join/);
+          await marker.locator('button').evaluate(button=>button.click());
+        } else if (id === 'create') {
+          await page.locator('[data-tour-scene] .event-editor-sheet button.primary').evaluate(button=>button.click());
+          await marker.waitFor();
+        } else if (id === 'events') {
+          assert.equal(await marker.innerText(),'Hosted');
+        }
+        if ((width === 360 && id === 'filters') || (width === 390 && id === 'create')) {
+          await page.screenshot({path:`${screenshots}/${id}-${width}.png`,animations:'disabled'});
+        }
+        await dialog.getByRole('button',{name:definition.action.alternateLabel,exact:true}).click();
+        await bounds(id,true);
+      }
+      if (width === 1024 && id === 'profile') {
+        await page.screenshot({path:`${screenshots}/profile-1024.png`,animations:'disabled'});
+      }
+      if (id === 'complete') {
+        await dialog.getByRole('button',{name:'Back',exact:true}).click();
+        await step('profile').waitFor();
+        await page.keyboard.press('ArrowRight');
+        await step('complete').waitFor();
+        await dialog.getByRole('button',{name:'Finish',exact:true}).click();
+      } else {
+        await dialog.getByRole('button',{name:'Next',exact:true}).click();
+      }
+    }
+    await dialog.waitFor({state:'hidden'});
+    await workspace.getByRole('heading',{name:'Find your next game.'}).waitFor();
+    if (preservedQuery) assert.equal(await workspace.getByRole('textbox',{name:'Search games'}).inputValue(),preservedQuery);
+    assert.equal(await page.evaluate(key=>localStorage.getItem(key),outcomeKey),'completed');
+    assert.deepEqual(mutations,[]);
+    assert.deepEqual(pageErrors,[]);
+    console.log(`${width}px passed all 12 steps, preview interactions and zero write attempts.`);
+    await context.close();
+  }
+} catch(error) {
+  console.error('Walkthrough check failed during ' + phase);
+  throw error;
+} finally {
+  await browser.close();
+  const {error: cleanupError} = await admin.auth.admin.deleteUser(data.user.id);
+  assert.ifError(cleanupError);
+}

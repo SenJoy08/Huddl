@@ -14,6 +14,7 @@
     openNotificationSettings,
     openNotifications,
     unreadNotifications,
+    openWalkthrough,
     eventAction,
     logout
   } = $props();
@@ -36,7 +37,7 @@
   </section>
 
   <section class="panel profile-sports-panel">
-    <div class="panel-head">
+    <div class="panel-head" data-tour="profile-sports">
       <div class="profile-section-title"><h2>Your sports</h2><span>{userProfile.sports.length} selected</span></div>
       <button class="tiny" onclick={openSportsEditor}>Edit</button>
     </div>
@@ -55,8 +56,12 @@
   </section>
 
   <section class="profile-settings-block">
-    <p class="profile-settings-label">QUICK ACCESS</p>
+    <p class="profile-settings-label" data-tour="profile-quick-access">QUICK ACCESS</p>
     <div class="settings profile-settings">
+      <button onclick={openWalkthrough}>
+        <span class="setting-leading"><span class="setting-icon preferences"><Icon name="bolt" size={17}/></span><span><strong>App walkthrough</strong><small>Take a tour of Huddl</small></span></span>
+        <Icon name="chevron" size={18}/>
+      </button>
       <button onclick={() => openEventsSheet('joined')}>
         <span class="setting-leading"><span class="setting-icon calendar"><Icon name="calendar" size={17}/></span><span><strong>Your events</strong><small>Hosted and joined games</small></span></span>
         <Icon name="chevron" size={18}/>

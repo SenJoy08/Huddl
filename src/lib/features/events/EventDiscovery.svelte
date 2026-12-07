@@ -158,7 +158,7 @@
 
 <main class="screen" transition:fade|global={{ duration: 170 }}>
   <header class="toolbar"><div><p class="eyebrow">HUDDL</p><h1>Find your next game.</h1></div><div class="toolbar-actions"><button class="notification-button" aria-label="Notifications" onclick={openNotifications}><Icon name="bell" size={21}/>{#if unreadNotifications > 0}<span class="notification-dot">{unreadNotifications}</span>{/if}</button><button class="avatar {avatarColorForId(session?.id ?? userProfile.name)}" aria-label="Profile" onclick={() => navigate('profile')}>{session?.name?.[0]?.toUpperCase() ?? 'S'}</button></div></header>
-  <div class="filters home-filters">
+  <div class="filters home-filters" data-tour="categories">
     <button class:chosen={discoveryFilters.filter === 'All'} onclick={() => chooseHomeFilter('All')}>All</button>
     <button class="esports-filter-button" aria-expanded={discoveryFilters.homeEsportsOpen} class:chosen={homeFilterIsEsports} onclick={toggleHomeEsports}>Esports <span aria-hidden="true">⌄</span></button>
     <button class="sports-filter-button" aria-expanded={discoveryFilters.homeSportsOpen} class:chosen={discoveryFilters.filter !== 'All' && !homeFilterIsEsports} onclick={toggleHomeSports}>Sports <span aria-hidden="true">⌄</span></button>
@@ -194,7 +194,7 @@
     </button>
   </div>
   {#if discoveryFilters.eventFilterOpen}
-    <div class="event-filter-popover" transition:slide={{ duration: 170 }}>
+    <div class="event-filter-popover" data-tour="advanced-filters" transition:slide={{ duration: 170 }}>
       <div class="event-filter-head"><div><strong>Refine games</strong><small>Choose only what you want to see.</small></div>{#if activeEventFilterCount > 0}<button type="button" class="tiny" onclick={clearEventFilters}>Clear</button>{/if}</div>
       <div class="event-filter-section"><span>When</span><div class="event-filter-chips">
         <button type="button" class:chosen={discoveryFilters.eventTimeFilter === 'all'} onclick={() => discoveryFilters.eventTimeFilter = 'all'}>Any time</button>
@@ -232,7 +232,7 @@
     </div>
   {/if}
   <section>
-    <div class="section-head discovery-head">
+    <div class="section-head discovery-head" data-tour="discovery">
       <div><h2>{eventSearchQuery ? 'Search results' : 'Upcoming'}</h2><span>{discoveryEvents.length} {discoveryEvents.length === 1 ? 'game' : 'games'}</span></div>
       <div class="discovery-sort" role="group" aria-label="Sort games">
         <button type="button" class:chosen={discoveryFilters.eventSortMode === 'recommended'} onclick={() => discoveryFilters.eventSortMode = 'recommended'}>For you</button>
