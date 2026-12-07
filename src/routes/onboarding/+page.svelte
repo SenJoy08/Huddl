@@ -6,6 +6,7 @@
   import { getSession, signOut } from '#lib/auth/session.js';
   import { supabase } from '#lib/supabase/client.js';
   import { completeOnboarding } from '#lib/data/profile.js';
+  import { queueFirstWalkthrough } from '#lib/features/walkthrough/walkthrough-state.js';
   import { mapProfileSports } from '#lib/onboarding/profile-sports.js';
 
   const sports = ['Football', 'Volleyball', 'Tennis', 'Basketball', 'Badminton', 'Chess', 'Pool', 'Table Tennis', 'Cricket', 'Futsal', 'Squash', 'Box Cricket'];
@@ -87,9 +88,12 @@
     saving = true;
 
     try {
+      const { data: current, error: profileError } = await supabase.rpc('get_own_contact_profile');
+      const firstSetup = !profileError && (current === null || current?.sports_setup_complete === false);
       const { error: setupError } = await completeOnboarding(selected, skills);
       if (setupError) throw setupError;
-      goto('/');
+      if (firstSetup) queueFirstWalkthrough(user.id);
+      await goto('/');
     } catch (setupError) {
       console.error('Onboarding save failed:', setupError);
       error = userFacingError(setupError, 'Could not finish setup right now. Please try again.');

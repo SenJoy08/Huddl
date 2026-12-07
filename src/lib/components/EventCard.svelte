@@ -22,7 +22,7 @@
   $: progress = Math.round((event.members / event.capacity) * 100);
 </script>
 
-<article class="card {event.color}">
+<article class="card {event.color}" data-tour="event-card">
   <button class="card-main" type="button" onclick={onOpen} aria-label={`Open ${event.title}`}>
     <div class="topline"><span>{event.sport}</span><span>{event.status === 'full' ? 'FULL' : event.skill}</span></div>
     <div class="title-wrap">

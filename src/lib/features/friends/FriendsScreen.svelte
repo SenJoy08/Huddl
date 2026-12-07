@@ -30,7 +30,7 @@
 </script>
 
 <main class="screen" transition:fade|global={{ duration: 170 }}><header class="page-head"><div><p class="eyebrow">COMMUNITY</p><h1>Friends</h1></div><button class="avatar {avatarColorForId(session?.id ?? userProfile.name)}" aria-label="Profile" onclick={() => navigate('profile')}>{session?.name?.[0]?.toUpperCase() ?? 'S'}</button></header>
-  <div class="search"><Icon name="search" size={19}/><input bind:value={search} placeholder="Search people" onpointerup={focusFormControl} ontouchend={focusFormControl} /></div>
+  <div class="search" data-tour="player-search"><Icon name="search" size={19}/><input bind:value={search} placeholder="Search people" onpointerup={focusFormControl} ontouchend={focusFormControl} /></div>
   {#if friendsLoadError && friendList.length === 0 && friendCandidates.length === 0 && incomingRequests.length === 0}
     <div class="state-message load-state error-state">
       <strong>Couldn’t load friends</strong>

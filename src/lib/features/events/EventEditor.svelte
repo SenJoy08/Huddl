@@ -182,7 +182,7 @@
 </script>
 
 <Sheet label={showEdit ? 'Edit event' : 'Create event'} closeLabel="Close event form" onClose={() => { showCreate = false; showEdit = false; }} className="event-editor-sheet">
-  <div class="sheet-head"><div><p class="eyebrow">{showEdit ? 'EDIT EVENT' : 'NEW EVENT'}</p><h2>{showEdit ? 'Update your game' : 'Create a game'}</h2></div><button class="round" aria-label="Close" onclick={() => { showCreate=false; showEdit=false; }}><Icon name="close" size={20}/></button></div>
+  <div class="sheet-head" data-tour="event-editor"><div><p class="eyebrow">{showEdit ? 'EDIT EVENT' : 'NEW EVENT'}</p><h2>{showEdit ? 'Update your game' : 'Create a game'}</h2></div><button class="round" aria-label="Close" onclick={() => { showCreate=false; showEdit=false; }}><Icon name="close" size={20}/></button></div>
   <div class="form-field"><label for="event-title">Title</label><input id="event-title" bind:value={form.title} placeholder="e.g. Friday Night Football" onpointerup={focusFormControl} ontouchend={focusFormControl} /></div>
   <div class="form-field selector-field">
     <span class="field-label">Event type</span>

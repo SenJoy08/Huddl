@@ -12,7 +12,7 @@
 </script>
 
 <main class="screen" transition:fade|global={{ duration: 170 }}>
-  <header class="page-head"><div><p class="eyebrow">YOUR PLAY</p><h1>Stats</h1></div></header>
+  <header class="page-head" data-tour="stats"><div><p class="eyebrow">YOUR PLAY</p><h1>Stats</h1></div></header>
   {#if statsLoadError && stats.games === 0}
     <div class="state-message load-state error-state">
       <strong>Couldn’t load your stats</strong>

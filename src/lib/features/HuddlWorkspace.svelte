@@ -61,7 +61,10 @@
     subscribeToNotifications
   } from '#lib/data/notifications.js';
   import { subscribeToHuddlRealtime } from '#lib/data/realtime.js';
-  import { onDestroy, onMount } from 'svelte';
+  import { onDestroy, onMount, tick } from 'svelte';
+  import Walkthrough from '#lib/features/walkthrough/Walkthrough.svelte';
+  import WalkthroughScene from '#lib/features/walkthrough/WalkthroughScene.svelte';
+  import { createWalkthrough } from '#lib/features/walkthrough/walkthrough.svelte.js';
   import { backOut, cubicIn } from 'svelte/easing';
   import { fade, fly, scale, slide } from 'svelte/transition';
   import { goto } from '$app/navigation';
@@ -100,10 +103,39 @@
   const chat = createEventChat(() => session, userFacingError, showNotice);
   let checkingWorkspace = true;
   let destroyed = false;
+  let walkthroughOpen = false;
+  let previousScroll = 0;
+  /** @type {HTMLElement | null} */
+  let previousFocus = null;
 
-  /** @type {MockEvent[]} */
+  const walkthrough = createWalkthrough({
+    accountId: session.id,
+    onOpen() {
+      previousScroll = window.scrollY;
+      previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      walkthroughOpen = true;
+    },
+    async onClose(outcome) {
+      walkthroughOpen = false;
+      if (outcome === 'completed') active = 'home';
+      await tick();
+      if (destroyed) return;
+      window.scrollTo({ top: outcome === 'completed' ? 0 : previousScroll, behavior: 'instant' });
+      if (outcome === 'skipped' && previousFocus?.isConnected) previousFocus.focus({preventScroll: true});
+      else {
+        const title = document.querySelector('.app-shell:not([data-tour-scene]) .screen h1');
+        if (title instanceof HTMLElement) {
+          title.tabIndex = -1;
+          title.focus({preventScroll: true});
+        }
+      }
+      previousFocus = null;
+    }
+  });
+
+  /** @type {import('#lib/data/events.js').HuddlEvent[]} */
   let eventList = [];
-  /** @type {MockEvent[]} */
+  /** @type {import('#lib/data/events.js').HuddlEvent[]} */
   let userEventList = [];
   /** @type {MockEvent | null} */
   let selectedEvent = null;
@@ -288,6 +320,7 @@
 
     if (!dateOptions.length) dateOptions = buildDateOptions();
     checkingWorkspace = false;
+    if (!destroyed) walkthrough.launchPending();
   });
 
 
@@ -1233,7 +1266,7 @@
 {#if checkingWorkspace}
   <div class="auth-loading">Loading Huddl…</div>
 {:else}
-<div class="app-shell">
+<div class="app-shell" hidden={walkthroughOpen} inert={walkthroughOpen}>
   {#if selectedEvent}
     <EventDetails
       {closeEvent} {selectedEvent} {avatarColorForId} {openPlayerProfile} {isEventHostById}
@@ -1261,7 +1294,7 @@
     <ProfileScreen
       {avatarColorForId} {session} {userProfile} {openProfileEditor} {openSportsEditor}
       {openEventsSheet} {openAccountSettings} {openNotificationSettings} {openNotifications} {unreadNotifications}
-      {eventAction} {logout}
+      {eventAction} {logout} openWalkthrough={walkthrough.replay}
     />
   {/if}
 
@@ -1322,4 +1355,11 @@
   <footer class="site-footer">built and maintained by Sanjay Shashibushan</footer>
   {#if notice}<div class="toast" in:fly={{ y: 24, duration: 360, opacity: 0, easing: backOut }} out:fly={{ y: 28, duration: 220, opacity: 0, easing: cubicIn }}>{notice}</div>{/if}
 </div>
+<Walkthrough tour={walkthrough}>
+  {#snippet children(step, alternate)}
+    <WalkthroughScene {step} {alternate} {eventList} {userEventList} {session} {userProfile}
+      {sports} {esportsGames} {skillLevels} {avatarColorForId} {stats} {notifications}
+      {friendList} {friendCandidates} {peopleDirectory} />
+  {/snippet}
+</Walkthrough>
 {/if}

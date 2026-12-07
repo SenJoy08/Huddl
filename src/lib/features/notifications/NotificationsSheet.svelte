@@ -15,7 +15,7 @@
 </script>
 
 <Sheet label="Notifications" closeLabel="Close notifications" onClose={() => showNotifications = false} className="notification-sheet">
-  <div class="sheet-head"><div><p class="eyebrow">UPDATES</p><h2>Notifications</h2></div><button class="round" aria-label="Close" onclick={() => showNotifications = false}><Icon name="close" size={20}/></button></div>
+  <div class="sheet-head" data-tour="notifications"><div><p class="eyebrow">UPDATES</p><h2>Notifications</h2></div><button class="round" aria-label="Close" onclick={() => showNotifications = false}><Icon name="close" size={20}/></button></div>
   {#if notificationsLoadError && notifications.length === 0}
     <div class="state-message load-state error-state">
       <strong>Couldn’t load notifications</strong>

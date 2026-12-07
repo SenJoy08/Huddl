@@ -12,7 +12,7 @@
 </script>
 
 <Sheet label="Your events" closeLabel="Close your events" onClose={() => profileSheet = null} className="events-sheet">
-  <div class="sheet-head"><div><p class="eyebrow">YOUR PLAY</p><h2>Your events</h2></div><button class="round" aria-label="Close" onclick={() => profileSheet = null}><Icon name="close" size={20}/></button></div>
+  <div class="sheet-head" data-tour="my-events"><div><p class="eyebrow">YOUR PLAY</p><h2>Your events</h2></div><button class="round" aria-label="Close" onclick={() => profileSheet = null}><Icon name="close" size={20}/></button></div>
   <div class="events-segment" role="tablist" aria-label="Event lists">
     <button type="button" class:active={eventsSegment === 'joined'} role="tab" aria-selected={eventsSegment === 'joined'} onclick={() => openEventsSheet('joined')}>Joined</button>
     <button type="button" class:active={eventsSegment === 'hosted'} role="tab" aria-selected={eventsSegment === 'hosted'} onclick={() => openEventsSheet('hosted')}>Hosted</button>
