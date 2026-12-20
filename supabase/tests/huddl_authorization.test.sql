@@ -108,7 +108,7 @@ select lives_ok($$select public.update_sport_event(
 
 set local request.jwt.claim.sub = '10000000-0000-0000-0000-000000000002';
 select is(public.request_event_join(current_setting('test.event')::uuid), 'requested', 'Participant can request access');
-select is((select location_name from public.get_discoverable_events() where id = current_setting('test.event')::uuid), null, 'Pending request does not reveal the venue');
+select is((select location_name from public.get_discoverable_events_page(p_from => now() + interval '1 day', p_to => now() + interval '1 day 1 microsecond') where id = current_setting('test.event')::uuid), null, 'Pending request does not reveal the venue');
 select is((select count(*)::integer from public.event_members where event_id = current_setting('test.event')::uuid), 0, 'Pending requester cannot read private memberships');
 select set_config('test.request', (select id from public.event_join_requests where event_id = current_setting('test.event')::uuid)::text, true);
 
@@ -124,12 +124,12 @@ select throws_ok($$select public.complete_event(current_setting('test.event')::u
   '42501', 'Only the event host can complete this event', 'Membership does not grant event completion');
 
 set local request.jwt.claim.sub = '10000000-0000-0000-0000-000000000003';
-select is((select host_id from public.get_discoverable_events() where id = current_setting('test.event')::uuid), null, 'Preview redacts host ID');
-select is((select description from public.get_discoverable_events() where id = current_setting('test.event')::uuid), null, 'Preview redacts description');
-select is((select member_count from public.get_discoverable_events() where id = current_setting('test.event')::uuid), null, 'Preview redacts the aggregate count');
-select is((select title from public.get_discoverable_events() where id = current_setting('test.event')::uuid), 'Private game', 'Preview redacts the title');
-select is((select capacity from public.get_discoverable_events() where id = current_setting('test.event')::uuid), null, 'Preview redacts the capacity');
-select is((select event_type_code from public.get_discoverable_events() where id = current_setting('test.event')::uuid), 'private', 'Preview redacts the category');
+select is((select host_id from public.get_discoverable_events_page(p_from => now() + interval '1 day', p_to => now() + interval '1 day 1 microsecond') where id = current_setting('test.event')::uuid), null, 'Preview redacts host ID');
+select is((select description from public.get_discoverable_events_page(p_from => now() + interval '1 day', p_to => now() + interval '1 day 1 microsecond') where id = current_setting('test.event')::uuid), null, 'Preview redacts description');
+select is((select member_count from public.get_discoverable_events_page(p_from => now() + interval '1 day', p_to => now() + interval '1 day 1 microsecond') where id = current_setting('test.event')::uuid), null, 'Preview redacts the aggregate count');
+select is((select title from public.get_discoverable_events_page(p_from => now() + interval '1 day', p_to => now() + interval '1 day 1 microsecond') where id = current_setting('test.event')::uuid), 'Private game', 'Preview redacts the title');
+select is((select capacity from public.get_discoverable_events_page(p_from => now() + interval '1 day', p_to => now() + interval '1 day 1 microsecond') where id = current_setting('test.event')::uuid), null, 'Preview redacts the capacity');
+select is((select event_type_code from public.get_discoverable_events_page(p_from => now() + interval '1 day', p_to => now() + interval '1 day 1 microsecond') where id = current_setting('test.event')::uuid), 'private', 'Preview redacts the category');
 select is((select count(*)::int from public.get_discoverable_events_page(p_search => 'Private football') where id = current_setting('test.event')::uuid), 0, 'Search does not disclose private titles');
 select is((select count(*)::integer from public.event_members where event_id = current_setting('test.event')::uuid), 0, 'Outsider cannot read private memberships');
 select is((select count(*)::integer from public.event_messages where event_id = current_setting('test.event')::uuid), 0, 'Outsider cannot read chat');
