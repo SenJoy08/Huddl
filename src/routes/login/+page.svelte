@@ -80,7 +80,7 @@
         error = resetError.message || 'Could not send the password reset email.';
         return;
       }
-      notice = 'Password reset email sent. Check your inbox.';
+      notice = 'If an account exists for that email, a reset link will arrive shortly.';
     } catch (resetError) {
       console.error('Password reset request failed:', resetError);
       error = 'Could not send the reset email right now. Check your connection and try again.';

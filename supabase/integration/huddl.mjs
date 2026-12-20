@@ -78,11 +78,16 @@ test('authenticated API enforces membership privacy, sender identity and concurr
     })).error);
     assert.ok((await outsider.client.rpc('join_event', { p_event_id: eventId })).error);
     assert.ok((await outsider.client.rpc('send_event_message', { p_event_id: eventId, p_body: 'Test' })).error);
-    const preview = result(await outsider.client.rpc('get_discoverable_events')).find((event) => event.id === eventId);
+    const sameStart = { p_from: fields.p_starts_at, p_to: new Date(Date.parse(fields.p_starts_at) + 1).toISOString() };
+    const preview = result(await outsider.client.rpc('get_discoverable_events_page', sameStart)).find((event) => event.id === eventId);
+    assert.ok(preview, 'Private event has a preview at its exact start time');
     assert.equal(preview.host_id, null);
     assert.equal(preview.location_name, null);
     assert.equal(preview.description, null);
-    assert.equal(preview.member_count, 1);
+    assert.equal(preview.member_count, null);
+    assert.equal(preview.capacity, null);
+    assert.equal(preview.title, 'Private game');
+    assert.equal(preview.event_type_code, 'private');
 
     assert.equal(result(await participant.client.rpc('request_event_join', { p_event_id: eventId })), 'requested');
     const request = result(await host.client.from('event_join_requests').select('id').eq('event_id', eventId).single());
@@ -90,6 +95,7 @@ test('authenticated API enforces membership privacy, sender identity and concurr
     assert.equal(result(await host.client.rpc('decide_event_join_request', { p_request_id: request.id, p_accept: true })), 'accepted');
     const visible = result(await participant.client.rpc('get_my_events')).find((event) => event.id === eventId);
     assert.equal(visible.location_name, fields.p_location_name);
+    assert.equal(visible.title, fields.p_title);
 
     t.diagnostic('Private event membership checks finished');
     const notification = result(await participant.client.from('notifications').select('id, read').eq('event_id', eventId).single());
@@ -105,13 +111,18 @@ test('authenticated API enforces membership privacy, sender identity and concurr
       p_game_id: game.id, p_platform: 'Private platform', p_game_mode: 'Private game mode'
     };
     const esportsId = result(await host.client.rpc('create_esports_event', esportsFields));
-    const [esportsPreview] = result(await outsider.client.rpc('get_event_esports_previews', { p_event_ids: [esportsId] }));
-    assert.equal(esportsPreview.game_id, game.id);
-    assert.equal(esportsPreview.platform, null);
-    assert.equal(esportsPreview.game_mode, null);
+    const esportsPreview = result(await outsider.client.rpc('get_event_esports_previews', { p_event_ids: [esportsId] }));
+    assert.deepEqual(esportsPreview, []);
     result(await host.client.rpc('update_esports_event', { ...esportsFields, p_event_id: esportsId, p_game_mode: 'Updated mode' }));
     const [hostEsports] = result(await host.client.rpc('get_event_esports_previews', { p_event_ids: [esportsId] }));
     assert.equal(hostEsports.game_mode, 'Updated mode');
+    assert.equal(result(await outsider.client.rpc('request_event_join', { p_event_id: esportsId })), 'requested');
+    const declined = result(await host.client.from('event_join_requests').select('id').eq('event_id', esportsId).single());
+    assert.equal(result(await host.client.rpc('decide_event_join_request', { p_request_id: declined.id, p_accept: false })), 'declined');
+    const decisionNotice = result(await outsider.client.from('notifications').select('message')
+      .eq('event_id', esportsId).eq('type', 'event_join_request_declined').single());
+    assert.equal(decisionNotice.message, 'Your request to join a private game was declined.');
+    assert.match((await outsider.client.rpc('request_event_join', { p_event_id: esportsId })).error?.message ?? '', /Please wait/);
 
     result(await host.client.from('profiles').update({ phone: '555-0100', contact_visibility: 'friends' }).eq('id', host.id));
     assert.equal(result(await participant.client.rpc('get_visible_profile_contact', { target_user: host.id })), null);
@@ -125,6 +136,22 @@ test('authenticated API enforces membership privacy, sender identity and concurr
     const joins = await Promise.all([participant, outsider].map(({ client }) => client.rpc('join_event', { p_event_id: publicEvent })));
     assert.deepEqual(joins.map(result).sort(), ['full', 'joined']);
     assert.equal(result(await host.client.from('event_members').select('user_id').eq('event_id', publicEvent)).length, 2);
+
+    const titlePrefix = 'Pagination fixture ' + randomUUID();
+    for (let i = 0; i < 31; i++) {
+      result(await host.client.rpc('create_sport_event', {
+        ...fields, p_title: titlePrefix + ' ' + i, p_visibility: 'public'
+      }));
+    }
+    const filters = { p_search: titlePrefix, p_sport: 'Football' };
+    const pageOne = result(await outsider.client.rpc('get_discoverable_events_page', filters));
+    assert.equal(pageOne.length, 30);
+    const last = pageOne.at(-1);
+    const pageTwo = result(await outsider.client.rpc('get_discoverable_events_page', {
+      ...filters, p_after_starts_at: last.starts_at, p_after_id: last.id
+    }));
+    assert.equal(pageTwo.length, 1);
+    assert.equal(new Set([...pageOne, ...pageTwo].map(row => row.id)).size, 31);
 
     t.diagnostic('Notification and concurrent join checks finished');
     const choices = [
@@ -140,13 +167,18 @@ test('authenticated API enforces membership privacy, sender identity and concurr
       const messageEvents = [];
       const outsiderEvents = [];
       await Promise.all([subscribe(participant.client, eventId, messageEvents), subscribe(outsider.client, eventId, outsiderEvents)]);
-      // Wait for the local Postgres Changes worker to start polling after channel join.
-      await delay(1500);
+      // Channel acknowledgement may precede the local replication worker.
+      await waitFor(async () => {
+        if (messageEvents.length) return true;
+        result(await host.client.rpc('send_event_message', { p_event_id: eventId, p_body: 'Chat readiness fixture' }));
+        await delay(1000);
+        return messageEvents.length > 0;
+      }, 'The local replication worker did not deliver its readiness fixture');
       const messageId = result(await host.client.rpc('send_event_message', { p_event_id: eventId, p_body: 'Test message' }));
       const delivered = await waitFor(() => messageEvents.find((event) => event.id === messageId), 'Accepted member did not receive the chat change');
       assert.equal(delivered.sender_id, host.id);
-      assert.equal(result(await host.client.rpc('send_event_message', { p_event_id: eventId, p_body: 'Second message' })).length, 36);
-      await waitFor(() => messageEvents.length === 2, 'Second chat message did not arrive');
+      const secondId = result(await host.client.rpc('send_event_message', { p_event_id: eventId, p_body: 'Second message' }));
+      await waitFor(() => messageEvents.some(event => event.id === secondId), 'Second chat message did not arrive');
       assert.deepEqual(outsiderEvents, []);
       assert.deepEqual(result(await outsider.client.from('event_messages').select('id').eq('event_id', eventId)), []);
     });
@@ -205,6 +237,8 @@ test('legacy login, logout and single-use PKCE recovery still work', { timeout: 
   const recovered = await redeemRecoveryLink(client.auth, recovery);
   assert.equal(recovered?.user.id, id);
   assert.equal(await redeemRecoveryLink(client.auth, recovery), null);
+  const weakPassword = await client.auth.updateUser({ password: 'Short-test9' });
+  assert.equal(weakPassword.error?.code, 'weak_password');
   const newPassword = password + '-updated';
   result(await client.auth.updateUser({ password: newPassword }));
   result(await client.auth.signOut());

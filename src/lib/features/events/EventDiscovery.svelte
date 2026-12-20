@@ -23,13 +23,17 @@
     refreshEvents,
     eventList,
     openEvent,
-    openPlayerProfile
+    openPlayerProfile,
+    applyDiscoveryFilters = undefined,
+    loadMoreEvents = undefined,
+    hasMoreEvents = false,
+    loadingMoreEvents = false
   } = $props();
 
   /** @typedef {{ id: string, sport: string, title: string, startsAt?: string, date: string, dateValue?: string, time?: string, location: string, host: string, hostId?: string, members: number, capacity: number, skill: string, color: string, description: string, visibility?: string, status?: string, pendingRequests?: number, pendingRequestId?: string | null, hasRequested?: boolean, isMember?: boolean, ratingsSubmitted?: boolean, eventType?: 'sport' | 'esports', platform?: string | null, gameMode?: string | null, gameId?: string, memberProfiles?: { id:string, name:string, handle:string, color:string }[] }} MockEvent */
   let homeFilterIsEsports = $derived(discoveryFilters.filter === 'Esports' || discoveryFilters.filter.startsWith('esport:'));
   let eventSearchQuery = $derived(discoveryFilters.eventSearch.trim().toLowerCase());
-  let filteredEvents = $derived((
+  let filteredEvents = $derived(applyDiscoveryFilters ? eventList : (
     discoveryFilters.filter === 'All'
       ? eventList
       : discoveryFilters.filter === 'Esports'
@@ -40,8 +44,8 @@
   )
     .filter((event) => (event.status === 'upcoming' || event.status === 'full') && eventStartTimestamp(event) > Date.now())
     .filter((event) => {
-      if (discoveryFilters.eventAvailabilityFilter === 'open') return event.members < event.capacity;
-      if (discoveryFilters.eventAvailabilityFilter === 'full') return event.members >= event.capacity;
+      if (discoveryFilters.eventAvailabilityFilter === 'open') return event.status !== 'full';
+      if (discoveryFilters.eventAvailabilityFilter === 'full') return event.status === 'full';
       return true;
     })
     .filter((event) => {
@@ -107,7 +111,7 @@
       if (matchingSkill && String(matchingSkill).toLowerCase() === String(event.skill ?? '').toLowerCase()) score += 35;
     }
 
-    if (event.members < event.capacity) score += 15;
+    if (event.status !== 'full') score += 15;
 
     const start = eventStartTimestamp(event);
     if (start !== Number.MAX_SAFE_INTEGER) {
@@ -123,13 +127,40 @@
     if (sortMode === 'soonest') {
       const timeDiff = eventStartTimestamp(a) - eventStartTimestamp(b);
       if (timeDiff !== 0) return timeDiff;
-      return (a.capacity - a.members) - (b.capacity - b.members);
+      return a.capacity && b.capacity ? (a.capacity - a.members) - (b.capacity - b.members) : 0;
     }
 
     const scoreDiff = eventRecommendationScore(b, userProfile) - eventRecommendationScore(a, userProfile);
     if (scoreDiff !== 0) return scoreDiff;
     return eventStartTimestamp(a) - eventStartTimestamp(b);
   }
+
+  $effect(() => {
+    if (!applyDiscoveryFilters) return;
+    const {filter, eventSearch, eventTimeFilter, eventAvailabilityFilter, eventSkillFilter} = discoveryFilters;
+    /** @type {import('#lib/data/events.js').DiscoveryOptions} */
+    const options = {};
+    const search = eventSearch.trim();
+    if (search) options.p_search = search;
+    if (filter === 'Esports') options.p_esports = true;
+    else if (filter.startsWith('esport:')) options.p_game = filter.slice(7);
+    else if (filter !== 'All') options.p_sport = filter;
+    if (eventSkillFilter !== 'all') options.p_skill = eventSkillFilter;
+    if (eventAvailabilityFilter !== 'all') options.p_full = eventAvailabilityFilter === 'full';
+    if (eventTimeFilter !== 'all') {
+      const today = new Date();
+      today.setHours(0, 0, 0, 0);
+      const end = new Date(today);
+      end.setDate(today.getDate() + (eventTimeFilter === 'today' ? 1 : 7));
+      if (eventTimeFilter === 'later') options.p_from = end.toISOString();
+      else {
+        options.p_from = today.toISOString();
+        options.p_to = end.toISOString();
+      }
+    }
+    const timer = setTimeout(() => applyDiscoveryFilters(options), 220);
+    return () => clearTimeout(timer);
+  });
 
   function clearEventFilters() {
     discoveryFilters.eventTimeFilter = 'all';
@@ -255,4 +286,9 @@
       </div>
     {/if}
   </section>
+  {#if hasMoreEvents && loadMoreEvents}
+    <button type="button" class="tiny" disabled={eventsLoading || loadingMoreEvents} onclick={loadMoreEvents}>
+      {loadingMoreEvents ? 'Loading…' : 'Load more games'}
+    </button>
+  {/if}
 </main>

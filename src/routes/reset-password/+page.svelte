@@ -41,8 +41,8 @@
       return;
     }
 
-    if (password.length < 6) {
-      error = 'Your new password must be at least 6 characters.';
+    if ([...password].length < 15) {
+      error = 'Your new password must be at least 15 characters.';
       return;
     }
 
@@ -87,7 +87,7 @@
     </button>
   </AuthShell>
 {:else if recoverySession}
-  <AuthShell eyebrow="RESET PASSWORD" title="Choose a new password." subtitle="Use a new password you will remember. It must be at least 6 characters.">
+  <AuthShell eyebrow="RESET PASSWORD" title="Choose a new password." subtitle="Use a new password you will remember. It must be at least 15 characters.">
     <form class="form" onsubmit={(event) => { event.preventDefault(); savePassword(); }}>
       <label>New password
         <div class="password">

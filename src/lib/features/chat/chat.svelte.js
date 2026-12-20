@@ -93,17 +93,30 @@ export function createEventChat(getUser, describeError, showNotice) {
       }
     }
 
-    const unsubscribe = subscribeToEventMessages(event.id, () => { void refresh(); }, (status) => {
+    let connectedAt = 0;
+    let lastPollAt = Date.now();
+    const unsubscribe = subscribeToEventMessages(event.id, () => {
+      if (document.visibilityState === 'visible') void refresh();
+    }, (status) => {
       if (!isCurrent()) return;
-      const subscribed = status === 'SUBSCRIBED';
-      state.realtimeUnavailable = !subscribed;
-      if (subscribed) void refresh();
+      connectedAt = status === 'SUBSCRIBED' ? Date.now() : 0;
+      state.realtimeUnavailable = !connectedAt;
+      if (connectedAt) void refresh();
     });
-    // A connected channel can still miss a change while replication starts.
-    // Keep one periodic reconciliation while this chat is open.
-    const timer = setInterval(() => { void refresh(); }, 2500);
+    const timer = setInterval(() => {
+      if (document.visibilityState !== 'visible') return;
+      const now = Date.now();
+      if (connectedAt && now - connectedAt >= 10_000 && now - lastPollAt < 30_000) return;
+      lastPollAt = now;
+      void refresh();
+    }, 2500);
+    const refreshOnReturn = () => {
+      if (document.visibilityState === 'visible') void refresh();
+    };
+    document.addEventListener('visibilitychange', refreshOnReturn);
     stop = () => {
       clearInterval(timer);
+      document.removeEventListener('visibilitychange', refreshOnReturn);
       unsubscribe();
     };
     void refresh();

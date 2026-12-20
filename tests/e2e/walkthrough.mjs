@@ -39,7 +39,7 @@ try {
       if (duringTour && !['GET','HEAD','OPTIONS'].includes(request.method()) && !url.pathname.startsWith('/rest/v1/rpc/get_')) {
         mutations.push(request.method() + ' ' + url.pathname);
         await route.abort();
-      } else if (width === 320 && url.pathname.endsWith('/get_discoverable_events')) {
+      } else if (width === 320 && url.pathname.endsWith('/get_discoverable_events_page')) {
         await route.fulfill({json:[]});
       } else await route.continue();
     });
@@ -167,6 +167,22 @@ try {
     if (preservedQuery) assert.equal(await workspace.getByRole('textbox',{name:'Search games'}).inputValue(),preservedQuery);
     assert.equal(await page.evaluate(key=>localStorage.getItem(key),outcomeKey),'completed');
     assert.deepEqual(mutations,[]);
+    if (width === 360) {
+      duringTour = false;
+      phase = '360 notifications keyboard';
+      const trigger = workspace.getByRole('button', {name:'Notifications',exact:true});
+      await trigger.focus();
+      await page.keyboard.press('Enter');
+      const sheet = workspace.getByRole('dialog', {name:'Notifications'});
+      await sheet.waitFor();
+      await page.keyboard.press('Tab');
+      assert.ok(await sheet.evaluate(el=>el.contains(document.activeElement)));
+      await page.keyboard.press('Shift+Tab');
+      assert.ok(await sheet.evaluate(el=>el.contains(document.activeElement)));
+      await page.keyboard.press('Escape');
+      await sheet.waitFor({state:'hidden'});
+      assert.ok(await trigger.evaluate(el=>el === document.activeElement));
+    }
     assert.deepEqual(pageErrors,[]);
     console.log(`${width}px passed all 12 steps, preview interactions and zero write attempts.`);
     await context.close();

@@ -3,6 +3,16 @@ begin;
 create extension if not exists pgtap with schema extensions;
 select no_plan();
 
+create function public.huddl_test_future_grant() returns integer language sql as 'select 1';
+select ok(not has_function_privilege('anon', 'public.huddl_test_future_grant()', 'execute'),
+  'Future functions require an explicit anonymous grant');
+select ok(not has_function_privilege('authenticated', 'public.huddl_test_future_grant()', 'execute'),
+  'Future functions require an explicit authenticated grant');
+select ok(not has_column_privilege('authenticated', 'public.events', 'title', 'select'),
+  'Direct event title reads are disabled');
+select ok(not has_column_privilege('authenticated', 'public.events', 'capacity', 'select'),
+  'Direct event capacity reads are disabled');
+
 insert into auth.users (id, email)
 values ('10000000-0000-0000-0000-000000000001', 'host@example.test'),
        ('10000000-0000-0000-0000-000000000002', 'participant@example.test'),
@@ -98,7 +108,7 @@ select lives_ok($$select public.update_sport_event(
 
 set local request.jwt.claim.sub = '10000000-0000-0000-0000-000000000002';
 select is(public.request_event_join(current_setting('test.event')::uuid), 'requested', 'Participant can request access');
-select is((select location_name from public.get_discoverable_events() where id = current_setting('test.event')::uuid), null, 'Pending request does not reveal the venue');
+select is((select location_name from public.get_discoverable_events_page(p_from => now() + interval '1 day', p_to => now() + interval '1 day 1 microsecond') where id = current_setting('test.event')::uuid), null, 'Pending request does not reveal the venue');
 select is((select count(*)::integer from public.event_members where event_id = current_setting('test.event')::uuid), 0, 'Pending requester cannot read private memberships');
 select set_config('test.request', (select id from public.event_join_requests where event_id = current_setting('test.event')::uuid)::text, true);
 
@@ -114,9 +124,13 @@ select throws_ok($$select public.complete_event(current_setting('test.event')::u
   '42501', 'Only the event host can complete this event', 'Membership does not grant event completion');
 
 set local request.jwt.claim.sub = '10000000-0000-0000-0000-000000000003';
-select is((select host_id from public.get_discoverable_events() where id = current_setting('test.event')::uuid), null, 'Preview redacts host ID');
-select is((select description from public.get_discoverable_events() where id = current_setting('test.event')::uuid), null, 'Preview redacts description');
-select is((select member_count from public.get_discoverable_events() where id = current_setting('test.event')::uuid), 2, 'Preview exposes the aggregate count');
+select is((select host_id from public.get_discoverable_events_page(p_from => now() + interval '1 day', p_to => now() + interval '1 day 1 microsecond') where id = current_setting('test.event')::uuid), null, 'Preview redacts host ID');
+select is((select description from public.get_discoverable_events_page(p_from => now() + interval '1 day', p_to => now() + interval '1 day 1 microsecond') where id = current_setting('test.event')::uuid), null, 'Preview redacts description');
+select is((select member_count from public.get_discoverable_events_page(p_from => now() + interval '1 day', p_to => now() + interval '1 day 1 microsecond') where id = current_setting('test.event')::uuid), null, 'Preview redacts the aggregate count');
+select is((select title from public.get_discoverable_events_page(p_from => now() + interval '1 day', p_to => now() + interval '1 day 1 microsecond') where id = current_setting('test.event')::uuid), 'Private game', 'Preview redacts the title');
+select is((select capacity from public.get_discoverable_events_page(p_from => now() + interval '1 day', p_to => now() + interval '1 day 1 microsecond') where id = current_setting('test.event')::uuid), null, 'Preview redacts the capacity');
+select is((select event_type_code from public.get_discoverable_events_page(p_from => now() + interval '1 day', p_to => now() + interval '1 day 1 microsecond') where id = current_setting('test.event')::uuid), 'private', 'Preview redacts the category');
+select is((select count(*)::int from public.get_discoverable_events_page(p_search => 'Private football') where id = current_setting('test.event')::uuid), 0, 'Search does not disclose private titles');
 select is((select count(*)::integer from public.event_members where event_id = current_setting('test.event')::uuid), 0, 'Outsider cannot read private memberships');
 select is((select count(*)::integer from public.event_messages where event_id = current_setting('test.event')::uuid), 0, 'Outsider cannot read chat');
 select is((select count(*)::integer from public.event_join_requests where event_id = current_setting('test.event')::uuid), 0, 'Outsider cannot read another request');
@@ -149,6 +163,10 @@ set status = 'completed', starts_at = now() - interval '1 hour'
 where id = current_setting('test.rating_event')::uuid;
 set local role authenticated;
 
+set local request.jwt.claim.sub = '10000000-0000-0000-0000-000000000001';
+select is(public.complete_event(current_setting('test.rating_event')::uuid),
+  'completed', 'Completing the rating fixture confirms host attendance');
+
 set local request.jwt.claim.sub = '10000000-0000-0000-0000-000000000002';
 select throws_ok($$select public.submit_event_ratings(current_setting('test.rating_event')::uuid, '[
   {"ratee_id":"10000000-0000-0000-0000-000000000001","score":4,"showed_up":true},
@@ -160,15 +178,21 @@ select is(public.submit_event_ratings(current_setting('test.rating_event')::uuid
   {"ratee_id":"10000000-0000-0000-0000-000000000001","score":4,"showed_up":true},
   {"ratee_id":"10000000-0000-0000-0000-000000000003","score":5,"showed_up":true}
 ]'), false, 'Participant can submit ratings without setting the host marker');
+select is(public.get_public_player_stats('10000000-0000-0000-0000-000000000001')->>'ratingCount',
+  '0', 'Unreviewed attendance cannot affect reputation');
 
 set local request.jwt.claim.sub = '10000000-0000-0000-0000-000000000001';
 select is(public.submit_event_ratings(current_setting('test.rating_event')::uuid, '[
   {"ratee_id":"10000000-0000-0000-0000-000000000002","score":4,"showed_up":true,"skill_match":true},
   {"ratee_id":"10000000-0000-0000-0000-000000000003","showed_up":false}
 ]'), true, 'Host submits scores and attendance together');
-select ok((select host_rated_at is not null from public.events where id = current_setting('test.rating_event')::uuid), 'Host marker commits with the batch');
+select ok((select host_rated_at is not null from public.get_my_events() where id = current_setting('test.rating_event')::uuid), 'Host marker commits with the batch');
 select is((select showed_up from public.event_members where event_id = current_setting('test.rating_event')::uuid
   and user_id = '10000000-0000-0000-0000-000000000003'), false, 'Host attendance is recorded');
+select is(public.get_public_player_stats('10000000-0000-0000-0000-000000000002')->>'ratingCount',
+  '1', 'A confirmed attendee receives the rating from the host');
+select is(public.get_public_player_stats('10000000-0000-0000-0000-000000000003')->>'ratingCount',
+  '0', 'Ratings for a player marked absent do not count');
 
 select * from finish();
 rollback;

@@ -29,7 +29,9 @@
   <button class="back" aria-label="Back" onclick={closeEvent}><Icon name="back" size={23}/></button>
   <div class="detail-hero {selectedEvent.color} {selectedEvent.eventType === 'esports' ? 'esports' : ''}">
     <div class="hero-row">
-      <div class="hero-tags"><span class="pill">{selectedEvent.sport}</span><span class="skill-tag">{selectedEvent.skill}</span></div>
+      {#if selectedEvent.visibility !== 'Private' || selectedEvent.isMember}
+        <div class="hero-tags"><span class="pill">{selectedEvent.sport}</span><span class="skill-tag">{selectedEvent.skill}</span></div>
+      {/if}
       <span class="status-pill {selectedEvent.status ?? 'upcoming'}">{selectedEvent.status === 'full' ? 'Full' : selectedEvent.status === 'completed' ? 'Completed' : selectedEvent.status === 'cancelled' ? 'Cancelled' : selectedEvent.visibility ?? 'Public'}</span>
     </div>
     <div class="hero-copy"><h1>{selectedEvent.title}</h1>{#if selectedEvent.description}<p>{selectedEvent.description}</p>{/if}</div>
@@ -64,7 +66,7 @@
     {#if eventStartTimestamp(selectedEvent) > Date.now()}<div class="join-actions"><button class="secondary" disabled={Boolean(eventAction)} onclick={leaveSelectedEvent}>{eventAction === 'leave' ? 'Leaving…' : 'Leave game'}</button></div>{/if}
   {:else if selectedEvent.visibility === 'Private' && selectedEvent.hasRequested}
     <div class="join-actions"><button type="button" class="primary request-pending-button" disabled>Requested</button></div>
-  {:else if selectedEvent.members >= selectedEvent.capacity}
+  {:else if selectedEvent.status === 'full'}
     <div class="state-message">This game is full.</div>
   {:else if eventStartTimestamp(selectedEvent) <= Date.now()}
     <div class="state-message">This event has already started.</div>

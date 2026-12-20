@@ -4,7 +4,7 @@ on:
   pull_request:
     branches: [main]
   push:
-    branches: [v2-migration-reconciliation]
+    branches: [main, v2-migration-reconciliation]
   workflow_dispatch:
 
 permissions:
@@ -22,8 +22,10 @@ jobs:
       PUBLIC_SUPABASE_URL: https://example.supabase.co
       PUBLIC_SUPABASE_PUBLISHABLE_KEY: sb_publishable_ci_placeholder
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '24'
           cache: npm
@@ -31,4 +33,10 @@ jobs:
       - run: npm run check
       - run: npm test
       - run: npm run build
+        env:
+          VERCEL: '1'
       - run: npm audit --audit-level=low
+      - name: Replay migrations and verify database authorization
+        run: |
+          npx --yes supabase@3.5.0 start --stack huddl-ci --runtime docker --frozen --eager -x studio,analytics,functions,pooler > /dev/null
+          npx --yes supabase@3.5.0 test db --stack huddl-ci

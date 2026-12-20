@@ -4,19 +4,27 @@ Baseline: aedecd27412451d023fb7b6954b8aee415e4377e
 Branch: v2-migration-reconciliation
 PR: https://github.com/SenJoy08/Huddl/pull/1
 
+## Campus release guardrails
+
+The release migration is `20261220154327_campus_release_guardrails.sql`. It redacts private previews and decline notifications, changes future function grants, validates profile handle changes, adds chat and request limits, and uses confirmed attendance to calculate reputation. The matching client uses the paged discovery RPC and should be released alongside the migration.
+
+Huddl-V3 is production. Use a separate test project for writes. Verify the pending migration list, the hosted password minimum, and the production deployment before closing the release. Retain the existing Google provider, Auth hook, redirect URLs and SMTP configuration.
+
+The Vercel adapter is pinned in the lockfile so the production build and CI audit use the same dependencies. The scoped archive-library override replaces the vulnerable version selected by the adapter's dependency tree. Review the override when that upstream dependency upgrades.
+
 ## Google-only account creation for the initial release
 
 `/login` is the Google-first entry point for new and returning users. `/signup` redirects there. Existing email/password users can expand the legacy sign-in section and request a password reset. The browser still uses Supabase-managed PKCE. The account's saved sports setup determines whether it opens onboarding. No existing account or identity rows are changed by the migration.
 
 ### Activate on staging after approval
 
-From this branch with Supabase CLI 3.5.0, review the migration ledger and dry-run output. The new migration is `20261206001944_restrict_public_registration_to_google.sql`. The three preceding refactor migrations can also appear if staging still needs them. Investigate any other differences before approving the push.
+Set `$stagingProjectRef` to the verified staging project reference. With Supabase CLI 3.5.0, review the migration ledger and dry-run output. The new migration is `20261206001944_restrict_public_registration_to_google.sql`. The three preceding refactor migrations can also appear if staging still needs them. Investigate any other differences before approving the push.
 
 ```powershell
-supabase migration list --remote=plyxzlcviczodyhchaev
-supabase db push --remote=plyxzlcviczodyhchaev --dry-run --skip-vault
-supabase db push --remote=plyxzlcviczodyhchaev --skip-vault
-supabase migration list --remote=plyxzlcviczodyhchaev
+supabase migration list "--remote=$stagingProjectRef"
+supabase db push "--remote=$stagingProjectRef" --dry-run --skip-vault
+supabase db push "--remote=$stagingProjectRef" --skip-vault
+supabase migration list "--remote=$stagingProjectRef"
 ```
 
 After the database push, make the following changes in the staging Supabase dashboard. Prefer these targeted changes over `supabase config push`, which can apply unrelated local Auth settings. [Supabase CLI v3 migration guide](https://supabase.com/docs/guides/local-development/cli/migrating-to-v3)
@@ -71,11 +79,11 @@ A staging catalog read found 21 public tables with RLS, zero tables with anonymo
 Use Supabase CLI 3.5.0 from the updated branch. Obtain approval before the write command. Check the migration ledger and confirm the dry run lists exactly the three migrations above. Apply schema changes before serving the corresponding Preview build. Old tabs can still hold bundles that call retired write RPCs and select retired columns, so perform the two steps together and reload existing tabs.
 
 ```powershell
-supabase migration list --remote=plyxzlcviczodyhchaev
-supabase db push --remote=plyxzlcviczodyhchaev --dry-run --skip-vault
-supabase db push --remote=plyxzlcviczodyhchaev --skip-vault
-supabase migration list --remote=plyxzlcviczodyhchaev
-supabase db advisors --remote=plyxzlcviczodyhchaev --type all --level warn
+supabase migration list "--remote=$stagingProjectRef"
+supabase db push "--remote=$stagingProjectRef" --dry-run --skip-vault
+supabase db push "--remote=$stagingProjectRef" --skip-vault
+supabase migration list "--remote=$stagingProjectRef"
+supabase db advisors "--remote=$stagingProjectRef" --type all --level warn
 ```
 
 For the local suite, start a clean, separately named Supabase stack from a temporary copy of `supabase/`. Enable email confirmation in that temporary config and allow the local callback origin `http://127.0.0.1:5191`. Use the isolated stack's API URL, publishable key, server-only test key, and Mailpit URL as `HUDDL_TEST_URL`, `HUDDL_TEST_KEY`, `HUDDL_TEST_ADMIN_KEY` and `HUDDL_TEST_MAIL_URL`. Keep the server-only key in the test process environment.
