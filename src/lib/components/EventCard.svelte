@@ -19,21 +19,25 @@
     return { destroy: () => observer.disconnect() };
   }
 
-  $: progress = Math.round((event.members / event.capacity) * 100);
+  $: progress = event.capacity ? Math.round((event.members / event.capacity) * 100) : 0;
 </script>
 
 <article class="card {event.color}" data-tour="event-card">
   <button class="card-main" type="button" onclick={onOpen} aria-label={`Open ${event.title}`}>
-    <div class="topline"><span>{event.sport}</span><span>{event.status === 'full' ? 'FULL' : event.skill}</span></div>
+    {#if event.visibility !== 'Private' || event.isMember}
+      <div class="topline"><span>{event.sport}</span><span>{event.status === 'full' ? 'FULL' : event.skill}</span></div>
+    {/if}
     <div class="title-wrap">
       <h3 class:expanded={titleExpanded}>{event.title}</h3>
       <span class="title-probe" aria-hidden="true" use:observeTitle>{event.title}</span>
     </div>
     <div class="meta"><span><Icon name="calendar" size={15} />{event.date}</span>{#if event.visibility !== 'Private' || event.isMember}<span><Icon name="map" size={15} />{event.location}</span>{/if}</div>
+    {#if event.visibility !== 'Private' || event.isMember}
     <div class="progress-wrap">
       <div class="progress"><span style={`width:${progress}%`}></span></div>
       <strong>{event.members}/{event.capacity}</strong>
     </div>
+    {/if}
   </button>
   {#if titleOverflows}
     <button type="button" class="title-toggle" aria-expanded={titleExpanded}

@@ -95,7 +95,7 @@ async function hydrateEvents(eventRows, userId) {
     return eventRows.map((row) => ({
       id: row.id,
       eventType: row.event_type_code === 'esports' ? 'esports' : 'sport',
-      sport: row.event_type_code === 'esports' ? 'Esports' : 'Sport',
+      sport: row.event_type_code === 'private' ? 'Private game' : row.event_type_code === 'esports' ? 'Esports' : 'Sport',
       title: row.title,
       date: displayDateTimeFromTimestamp(row.starts_at),
       dateValue: dateValueFromTimestamp(row.starts_at),
@@ -104,7 +104,7 @@ async function hydrateEvents(eventRows, userId) {
       host: 'Player',
       hostId: row.host_id,
       members: row.member_count ?? 0,
-      capacity: row.capacity,
+      capacity: row.capacity ?? 0,
       skill: 'Intermediate',
       color: row.event_type_code === 'esports' ? 'esports' : 'mint',
       description: row.description ?? 'A new Huddl event.',
@@ -172,7 +172,7 @@ async function hydrateEvents(eventRows, userId) {
     const sportRow = sportByEvent.get(row.id);
     const esportsRow = esportsByEvent.get(row.id);
     const game = esportsRow ? gameById.get(esportsRow.game_id) : undefined;
-    const label = isEsports
+    const label = row.event_type_code === 'private' ? 'Private game' : isEsports
       ? game?.name ?? 'Esports'
       : sportRow
         ? sportNameById.get(sportRow.sport_id) ?? 'Sport'
@@ -204,7 +204,7 @@ async function hydrateEvents(eventRows, userId) {
       host,
       hostId: row.host_id,
       members: row.member_count ?? members.length,
-      capacity: row.capacity,
+      capacity: row.capacity ?? 0,
       skill: skillNameByCode.get((isEsports ? esportsRow?.skill_level_code : sportRow?.skill_level_code) ?? '') ?? 'Intermediate',
       color: isEsports ? 'esports' : colorForSport(label),
       description: row.description ?? 'A new Huddl event.',
@@ -222,16 +222,19 @@ async function hydrateEvents(eventRows, userId) {
   });
 }
 
-/**
- * Load discoverable upcoming events for the Home feed.
- * @param {string} userId
- * @returns {Promise<HuddlEvent[]>}
- */
-export async function loadSportEvents(userId) {
-  const { data: eventRows, error: eventError } = await supabase.rpc('get_discoverable_events');
+/** @typedef {{p_search?: string, p_sport?: string, p_game?: string, p_esports?: boolean, p_skill?: string, p_from?: string, p_to?: string, p_full?: boolean}} DiscoveryOptions */
+/** @typedef {{p_after_starts_at: string, p_after_id: string}} DiscoveryCursor */
 
-  if (eventError) throw eventError;
-  return hydrateEvents(eventRows ?? [], userId);
+/** @param {string} userId @param {DiscoveryOptions} options @param {DiscoveryCursor | null} cursor */
+export async function loadSportEvents(userId, options = {}, cursor = null) {
+  const { data, error } = await supabase.rpc('get_discoverable_events_page', { ...options, ...cursor });
+  if (error) throw error;
+  const rows = data ?? [];
+  const last = rows.at(-1);
+  return {
+    events: await hydrateEvents(rows, userId),
+    cursor: rows.length === 30 && last ? {p_after_starts_at: last.starts_at, p_after_id: last.id} : null
+  };
 }
 
 /**

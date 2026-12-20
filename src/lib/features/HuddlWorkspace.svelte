@@ -22,7 +22,7 @@
   import Icon from '#lib/components/Icon.svelte';
   import { loadGameCatalog } from '#lib/data/catalog.js';
   import { loadEsportsGames } from '#lib/data/esports.js';
-  import { EMPTY_STATS, loadUserStats, loadPlayerStats } from '#lib/data/stats.js';
+  import { EMPTY_STATS, loadPlayerStats } from '#lib/data/stats.js';
   import { signOut, updatePassword } from '#lib/auth/session.js';
   import {
     DEFAULT_PROFILE,
@@ -148,6 +148,11 @@
   let eventLoadVersion = 0;
   let friendAction = '';
   let eventsLoading = false;
+  /** @type {import('#lib/data/events.js').DiscoveryOptions} */
+  let discoveryOptions = {};
+  /** @type {import('#lib/data/events.js').DiscoveryCursor | null} */
+  let discoveryCursor = null;
+  let loadingMoreEvents = false;
   let eventsLoadError = '';
   let friendsLoading = false;
   let friendsLoadError = '';
@@ -249,7 +254,7 @@
     if (profileError) showNotice(profileError);
     const userId = session.id;
     try {
-      const catalog = await loadGameCatalog();
+      const [catalog, games] = await Promise.all([loadGameCatalog(), loadEsportsGames()]);
       sports = Array.isArray(catalog?.sports) && catalog.sports.length ? catalog.sports : ['All'];
       const rawCatalogSkillLevels = /** @type {unknown} */ (catalog?.skillLevels);
       const catalogSkillLevels = Array.isArray(rawCatalogSkillLevels)
@@ -264,7 +269,7 @@
             .filter(Boolean)
         : [];
       skillLevels = catalogSkillLevels.length ? catalogSkillLevels : [...DEFAULT_SKILL_LEVELS];
-      esportsGames = await loadEsportsGames();
+      esportsGames = games;
       if (destroyed) return;
       dateOptions = buildDateOptions();
       await Promise.all([refreshEvents(userId), refreshFriends(userId), refreshStats(userId)]);
@@ -343,7 +348,7 @@
     return `${request.name} ${request.handle.replace(/^@+/, '')} ${request.sports}`.toLowerCase().includes(searchQuery);
   });
   $: displayedPeople = searchQuery ? filteredPeople : filteredCandidates;
-  $: chatEvents = eventList.filter((event) => joinedEventIds.has(event.id) && event.status !== 'completed' && event.status !== 'cancelled');
+  $: chatEvents = userEventList.filter((event) => joinedEventIds.has(event.id) && event.status !== 'completed' && event.status !== 'cancelled');
   $: hasActiveChats = chatEvents.length > 0;
   $: visibleEvents = eventsSegment === 'hosted'
     ? userEventList.filter((event) => event.hostId === session?.id)
@@ -368,7 +373,7 @@
     eventsLoadError = '';
 
     const results = await Promise.allSettled([
-      loadSportEvents(userId),
+      loadSportEvents(userId, discoveryOptions),
       loadUserEvents(userId)
     ]);
     if (destroyed || loadVersion !== eventLoadVersion) return;
@@ -377,7 +382,8 @@
     const errors = [];
 
     if (discoveryResult.status === 'fulfilled') {
-      eventList = discoveryResult.value;
+      eventList = discoveryResult.value.events;
+      discoveryCursor = discoveryResult.value.cursor;
     } else {
       console.error('Failed to load discovery events:', discoveryResult.reason);
       errors.push(discoveryResult.reason);
@@ -409,12 +415,37 @@
     eventsLoading = false;
   }
 
+  /** @param {import('#lib/data/events.js').DiscoveryOptions} options */
+  function applyDiscoveryFilters(options) {
+    if (JSON.stringify(options) === JSON.stringify(discoveryOptions)) return;
+    discoveryOptions = options;
+    discoveryCursor = null;
+    void refreshEvents();
+  }
+
+  async function loadMoreEvents() {
+    if (!session?.id || !discoveryCursor || eventsLoading || loadingMoreEvents) return;
+    const version = eventLoadVersion;
+    loadingMoreEvents = true;
+    try {
+      const page = await loadSportEvents(session.id, discoveryOptions, discoveryCursor);
+      if (destroyed || version !== eventLoadVersion) return;
+      const known = new Set(eventList.map(event => event.id));
+      eventList = [...eventList, ...page.events.filter(event => !known.has(event.id))];
+      discoveryCursor = page.cursor;
+    } catch (error) {
+      if (version === eventLoadVersion) showNotice(userFacingError(error, 'Could not load more games.'));
+    } finally {
+      loadingMoreEvents = false;
+    }
+  }
+
   async function refreshStats(userId = session?.id) {
     if (!userId) return;
     statsLoading = true;
     statsLoadError = '';
     try {
-      stats = await loadUserStats(userId);
+      stats = await loadPlayerStats(userId);
     } catch (statsError) {
       console.error('Failed to load stats:', statsError);
       statsLoadError = userFacingError(statsError, 'Could not load your stats right now.');
@@ -588,7 +619,7 @@
       showNotice('This event has already started');
       return;
     }
-    if (selectedEvent.members >= selectedEvent.capacity) {
+    if (selectedEvent.status === 'full') {
       showNotice('This game is full');
       return;
     }
@@ -846,7 +877,7 @@
     await markNotificationRead(item.id);
 
     const linkedEvent = item.eventId
-      ? eventList.find((event) => event.id === item.eventId)
+      ? [...userEventList, ...eventList].find((event) => event.id === item.eventId)
       : null;
 
     showNotifications = false;
@@ -1219,8 +1250,8 @@
     const password = passwordDraft.password;
     const confirmPassword = passwordDraft.confirmPassword;
 
-    if (password.length < 6) {
-      showNotice('Password must be at least 6 characters');
+    if ([...password].length < 15) {
+      showNotice('Password must be at least 15 characters');
       return;
     }
 
@@ -1279,6 +1310,7 @@
       {discoveryFilters} {openNotifications} {unreadNotifications} {avatarColorForId} {session} {userProfile}
       {navigate} {sports} {esportsGames} {focusFormControl} {skillLevels} {eventsLoadError}
       {eventsLoading} {refreshEvents} {eventList} {openEvent} {openPlayerProfile}
+      {applyDiscoveryFilters} {loadMoreEvents} {loadingMoreEvents} hasMoreEvents={Boolean(discoveryCursor)}
     />
   {:else if active === 'friends'}
     <FriendsScreen
