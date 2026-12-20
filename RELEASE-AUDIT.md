@@ -10,6 +10,8 @@ The release migration is `20261220154327_campus_release_guardrails.sql`. It reda
 
 Huddl-V3 is production. Use a separate test project for writes. Verify the pending migration list, the hosted password minimum, and the production deployment before closing the release. Retain the existing Google provider, Auth hook, redirect URLs and SMTP configuration.
 
+The Vercel adapter is pinned in the lockfile so the production build and CI audit use the same dependencies. The scoped archive-library override replaces the vulnerable version selected by the adapter's dependency tree. Review the override when that upstream dependency upgrades.
+
 ## Google-only account creation for the initial release
 
 `/login` is the Google-first entry point for new and returning users. `/signup` redirects there. Existing email/password users can expand the legacy sign-in section and request a password reset. The browser still uses Supabase-managed PKCE. The account's saved sports setup determines whether it opens onboarding. No existing account or identity rows are changed by the migration.

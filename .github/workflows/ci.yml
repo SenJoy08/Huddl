@@ -33,6 +33,8 @@ jobs:
       - run: npm run check
       - run: npm test
       - run: npm run build
+        env:
+          VERCEL: '1'
       - run: npm audit --audit-level=low
       - name: Replay migrations and verify database authorization
         run: |
