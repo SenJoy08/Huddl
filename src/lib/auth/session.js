@@ -57,10 +57,14 @@ export async function resetPassword(email) {
 /**
  * Set a new password for the currently authenticated user.
  * @param {string} password
-
+ * @param {string} [nonce]
  */
-export async function updatePassword(password) {
-  return await supabase.auth.updateUser({ password });
+export async function updatePassword(password, nonce) {
+  return await supabase.auth.updateUser({ password, ...(nonce ? { nonce } : {}) });
+}
+
+export function requestPasswordChangeCode() {
+  return supabase.auth.reauthenticate();
 }
 
 /**

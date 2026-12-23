@@ -18,6 +18,12 @@ const email = `walkthrough-${randomUUID()}@example.com`;
 const password = `Synthetic-QA9!-${randomUUID()}`;
 const { data, error } = await admin.auth.admin.createUser({email,password,email_confirm:true,user_metadata:{display_name:'Walkthrough QA'}});
 assert.ifError(error);
+const searchName = 'Search fixture ' + randomUUID();
+const { data: searchFixture, error: searchError } = await admin.auth.admin.createUser({
+  email: `search-${randomUUID()}@example.com`, password, email_confirm:true,
+  user_metadata:{display_name:searchName}
+});
+assert.ifError(searchError);
 const outcomeKey = 'huddl:walkthrough:v1:' + data.user.id;
 const browser = await chromium.launch({executablePath:HUDDL_BROWSER_EXECUTABLE,headless:true});
 const screenshots = 'output/walkthrough';
@@ -41,6 +47,8 @@ try {
         await route.abort();
       } else if (width === 320 && url.pathname.endsWith('/get_discoverable_events_page')) {
         await route.fulfill({json:[]});
+      } else if (width === 320 && url.pathname === '/rest/v1/sports' && url.searchParams.get('select') === 'name') {
+        await route.fulfill({status:503,json:{message:'Synthetic catalog outage'}});
       } else await route.continue();
     });
 
@@ -182,6 +190,10 @@ try {
       await page.keyboard.press('Escape');
       await sheet.waitFor({state:'hidden'});
       assert.ok(await trigger.evaluate(el=>el === document.activeElement));
+      phase = '360 server-side player search';
+      await workspace.getByRole('button', {name:'Friends',exact:true}).click();
+      await workspace.getByRole('textbox', {name:'Search people'}).fill(searchName);
+      await workspace.getByRole('button', {name:new RegExp(searchName)}).waitFor();
     }
     assert.deepEqual(pageErrors,[]);
     console.log(`${width}px passed all 12 steps, preview interactions and zero write attempts.`);
@@ -194,4 +206,6 @@ try {
   await browser.close();
   const {error: cleanupError} = await admin.auth.admin.deleteUser(data.user.id);
   assert.ifError(cleanupError);
+  const {error: searchCleanupError} = await admin.auth.admin.deleteUser(searchFixture.user.id);
+  assert.ifError(searchCleanupError);
 }

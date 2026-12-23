@@ -71,9 +71,9 @@ test('validation toasts render above modal sheets and scrims', async () => {
 });
 
 
-test('notices bounce in and dismiss after one second', async () => {
+test('notices bounce in and remain visible long enough to read', async () => {
   const page = await readFeatureSources(["HuddlWorkspace.svelte"]);
-  assert.match(page, /function showNotice\(message\)[\s\S]*?\}, 1000\);/);
+  assert.match(page, /function showNotice\(message\)[\s\S]*?\}, 4500\);/);
   assert.ok(page.includes('in:fly={{ y: 24, duration: 360, opacity: 0, easing: backOut }}'));
   assert.ok(page.includes('out:fly={{ y: 28, duration: 220, opacity: 0, easing: cubicIn }}'));
   assert.ok(page.includes('clearTimeout(noticeTimer)'));

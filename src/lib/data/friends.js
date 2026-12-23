@@ -42,10 +42,10 @@ export async function loadFriends(userId) {
       .eq('status', 'pending'),
     supabase
       .from('profiles')
-      .select('id, display_name, handle, bio')
+      .select('id, display_name, handle')
       .neq('id', userId)
       .order('display_name', { ascending: true })
-      .limit(250)
+      .limit(24)
   ]);
 
   const firstError = friendshipsResult.error
@@ -59,7 +59,7 @@ export async function loadFriends(userId) {
   const outgoingRows = outgoingResult.data ?? [];
   const profiles = [...(profilesResult.data ?? [])];
 
-  // The 250-profile cap is for discovery/search only. Always fetch exact IDs
+  // The 24-profile cap is for suggestions only. Always fetch exact IDs
   // referenced by existing relationships, otherwise friends alphabetically
   // beyond that cap can disappear from the friends and pending-request lists.
   const relationshipProfileIds = [...new Set([
@@ -72,7 +72,7 @@ export async function loadFriends(userId) {
   if (missingRelationshipIds.length) {
     const { data, error } = await supabase
       .from('profiles')
-      .select('id, display_name, handle, bio')
+      .select('id, display_name, handle')
       .in('id', missingRelationshipIds);
     if (error) throw error;
     profiles.push(...(data ?? []));
@@ -187,6 +187,19 @@ export async function loadFriends(userId) {
   }
 
   return { friends, candidates, incomingRequests, people };
+}
+
+/** @param {string} query @returns {Promise<FriendSearchPerson[]>} */
+export async function searchPlayers(query) {
+  const { data, error } = await supabase.rpc('search_players', { p_query: query });
+  if (error) throw error;
+  /** @type {{id: string, name: string, handle: string|null, sports: string|null, relation: FriendSearchPerson['relation'], request_id: string|null}[]} */
+  const rows = data ?? [];
+  return rows.map(row => ({
+    id: row.id, name: row.name, handle: row.handle ?? '@player',
+    sports: formatSports(row.sports), color: colorForId(row.id), relation: row.relation,
+    ...(row.request_id ? { requestId: row.request_id } : {})
+  }));
 }
 
 /** @param {string} receiverId */
