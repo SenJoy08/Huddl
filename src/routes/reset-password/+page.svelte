@@ -56,9 +56,10 @@
       const currentSession = await getSession();
       if (currentSession?.user.id !== recoverySession.user.id) {
         recoverySession = null;
+        error = 'Your signed-in account has changed. Request a new password reset email.';
         return;
       }
-      const { error: passwordError } = await updateRecoveryPassword(currentSession, password);
+      const { error: passwordError } = await updateRecoveryPassword(recoverySession, password);
       if (passwordError) {
         error = passwordError.message || 'Could not update your password.';
         return;

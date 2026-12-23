@@ -33,6 +33,16 @@ select ok(not has_table_privilege('authenticated', 'public.friendships', 'insert
 
 set local role authenticated;
 set local request.jwt.claim.sub = '10000000-0000-0000-0000-000000000001';
+select throws_ok($$update public.profiles set display_name = '   ' where id = (select auth.uid())$$,
+  '23514', 'Display name must contain 1 to 120 characters', 'Profile writes require a nonblank name');
+select throws_ok($$update public.profiles set bio = repeat('a', 1001) where id = (select auth.uid())$$,
+  '23514', 'Bio must be 1000 characters or fewer', 'Profile bio length is enforced');
+select lives_ok($$update public.profiles set display_name = 'Review Search Fixture' where id =
+  '10000000-0000-0000-0000-000000000001'$$, 'Valid profile text can still be saved');
+select throws_ok($$select public.create_sport_event(
+  repeat('a', 121), null, now() + interval '1 day', 'Local field', 3, 'public',
+  (select id from public.sports where name = 'Football'), 'intermediate')$$,
+  '23514', 'Event title must contain 1 to 120 characters', 'Event title length is enforced');
 
 select lives_ok($$select public.complete_onboarding('[{"sport":"Football","skill":"Intermediate"}]')$$, 'Host finishes onboarding');
 select is((select count(*)::integer from public.profile_sports where profile_id = auth.uid()), 1, 'Initial sport saved');
@@ -193,6 +203,16 @@ select is(public.get_public_player_stats('10000000-0000-0000-0000-000000000002')
   '1', 'A confirmed attendee receives the rating from the host');
 select is(public.get_public_player_stats('10000000-0000-0000-0000-000000000003')->>'ratingCount',
   '0', 'Ratings for a player marked absent do not count');
+select is((select count(*)::integer from public.ratings where event_id = current_setting('test.rating_event')::uuid),
+  2, 'The host can see only the ratings they submitted');
+set local request.jwt.claim.sub = '10000000-0000-0000-0000-000000000003';
+select is((select count(*)::integer from public.ratings where event_id = current_setting('test.rating_event')::uuid),
+  0, 'An event participant cannot read ratings submitted by others');
+select is((select name from public.search_players('review search fixture')), 'Review Search Fixture',
+  'Player search returns a matching public profile');
+select is((select count(*)::integer from public.search_players('')), 0, 'Empty searches do not enumerate profiles');
+select ok(not has_function_privilege('anon', 'public.search_players(text)', 'execute'),
+  'Player search requires authentication');
 
 select * from finish();
 rollback;

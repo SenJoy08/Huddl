@@ -23,7 +23,7 @@
   import { loadGameCatalog } from '#lib/data/catalog.js';
   import { loadEsportsGames } from '#lib/data/esports.js';
   import { EMPTY_STATS, loadPlayerStats } from '#lib/data/stats.js';
-  import { signOut, updatePassword } from '#lib/auth/session.js';
+  import { signOut, updatePassword, requestPasswordChangeCode } from '#lib/auth/session.js';
   import {
     DEFAULT_PROFILE,
     loadPublicProfile,
@@ -49,6 +49,7 @@
   } from '#lib/data/events.js';
   import {
     loadFriends,
+    searchPlayers,
     sendFriendRequest as sendFriendRequestToDb,
     respondFriendRequest,
     removeFriend as removeFriendFromDb
@@ -75,10 +76,11 @@
 
   /** @param {unknown} error @param {string} fallback */
   function userFacingError(error, fallback) {
-    const message = error instanceof Error ? error.message : String(error ?? '');
+    const message = error && typeof error === 'object' && 'message' in error ? String(error.message) : String(error ?? '');
     const normalized = message.toLowerCase();
 
-    if (normalized.includes('failed to fetch') || normalized.includes('network') || normalized.includes('fetch')) return 'Check your internet connection and try again.';
+    if (/^(?:typeerror: )?(?:failed to fetch|fetch failed|networkerror|network request failed|load failed)\b/i.test(message)) return 'Check your internet connection and try again.';
+    if (/^(?:capacity cannot be lower than the current player count|event location is required|selected sport is unavailable|please wait before requesting again\.|chat is sending too quickly\. try again shortly\.|(?:display name|event title) must contain 1 to 120 characters|(?:bio|phone number|avatar path|event description|event location|platform|game mode) must be \d+ characters or fewer)$/i.test(message)) return message;
     if (normalized.includes('not authenticated') || normalized.includes('jwt') || normalized.includes('session')) return 'Your session has expired. Please log in again.';
     if (normalized.includes('duplicate') || normalized.includes('already exists') || normalized.includes('unique constraint')) return 'That already exists. Try a different value.';
     if (normalized.includes('permission') || normalized.includes('not allowed') || normalized.includes('forbidden')) return 'You do not have permission to do that.';
@@ -182,7 +184,7 @@
     noticeTimer = setTimeout(() => {
       notice = '';
       noticeTimer = null;
-    }, 1000);
+    }, 4500);
   }
   /** @type {{ value: string, label: string }[]} */
   let dateOptions = [];
@@ -203,6 +205,13 @@
   let friendCandidates = [];
   /** @type {FriendSearchPerson[]} */
   let peopleDirectory = [];
+  /** @type {import('#lib/data/friends.js').FriendSearchPerson[]} */
+  let playerSearchResults = [];
+  let playerSearchError = false;
+  let playerSearchLoading = false;
+  let playerSearchVersion = 0;
+  /** @type {ReturnType<typeof setTimeout> | undefined} */
+  let playerSearchTimer;
   /** @type {IncomingFriendRequest[]} */
   let incomingRequests = [];
   /** @type {PublicPlayerProfile | null} */
@@ -231,7 +240,7 @@
   let notifications = [];
   let notificationsLoading = false;
   let passwordSheetOpen = false;
-  let passwordDraft = { password: '', confirmPassword: '' };
+  let passwordDraft = { password: '', confirmPassword: '', nonce: '' };
   let passwordSaving = false;
   /** @type {(() => void) | null} */
   let notificationUnsubscribe = null;
@@ -254,42 +263,24 @@
     if (profileError) showNotice(profileError);
     const userId = session.id;
     try {
-      const [catalog, games] = await Promise.all([loadGameCatalog(), loadEsportsGames()]);
-      sports = Array.isArray(catalog?.sports) && catalog.sports.length ? catalog.sports : ['All'];
-      const rawCatalogSkillLevels = /** @type {unknown} */ (catalog?.skillLevels);
-      const catalogSkillLevels = Array.isArray(rawCatalogSkillLevels)
-        ? rawCatalogSkillLevels
-            .map((level) => {
-              if (typeof level === 'string') return level;
-              if (level && typeof level === 'object' && 'name' in level) {
-                return typeof level.name === 'string' ? level.name : '';
-              }
-              return '';
-            })
-            .filter(Boolean)
-        : [];
-      skillLevels = catalogSkillLevels.length ? catalogSkillLevels : [...DEFAULT_SKILL_LEVELS];
-      esportsGames = games;
-      if (destroyed) return;
       dateOptions = buildDateOptions();
-      await Promise.all([refreshEvents(userId), refreshFriends(userId), refreshStats(userId)]);
+      const results = await Promise.allSettled([
+        loadGameCatalog(), loadEsportsGames(), loadNotifications(userId),
+        refreshEvents(userId), refreshFriends(userId), refreshStats(userId)
+      ]);
       if (destroyed) return;
-
-      try {
-        const initialNotifications = await loadNotifications(userId);
-        if (destroyed) return;
-        notifications = initialNotifications;
-        notificationUnsubscribe = subscribeToNotifications(userId, (notification) => {
-          if (notification.unread) {
-            notifications = [notification, ...notifications.filter((item) => item.id !== notification.id)].slice(0, 50);
-          } else {
-            notifications = notifications.filter((item) => item.id !== notification.id);
-          }
-        });
-      } catch (notificationError) {
-        console.error('Failed to load notifications:', notificationError);
-      }
-
+      const [catalog, games, initialNotifications] = results;
+      if (catalog.status === 'fulfilled') {
+        sports = catalog.value.sports;
+        skillLevels = catalog.value.skillLevels.length ? catalog.value.skillLevels : [...DEFAULT_SKILL_LEVELS];
+      } else showNotice('Could not load the sports catalog.');
+      if (games.status === 'fulfilled') esportsGames = games.value;
+      if (initialNotifications.status === 'fulfilled') notifications = initialNotifications.value;
+      notificationUnsubscribe = subscribeToNotifications(userId, (notification) => {
+        notifications = notification.unread
+          ? [notification, ...notifications.filter((item) => item.id !== notification.id)].slice(0, 50)
+          : notifications.filter((item) => item.id !== notification.id);
+      });
       if (destroyed) return;
       realtimeUnsubscribe = subscribeToHuddlRealtime(userId, {
         onEventsChange: () => queueLiveRefresh('events'),
@@ -335,19 +326,12 @@
     if (!searchQuery) return true;
     return `${friend.name} ${friend.handle.replace(/^@+/, '')} ${friend.sports}`.toLowerCase().includes(searchQuery);
   });
-  $: filteredCandidates = friendCandidates.filter((friend) => {
-    if (!searchQuery) return true;
-    return `${friend.name} ${friend.handle.replace(/^@+/, '')} ${friend.sports}`.toLowerCase().includes(searchQuery);
-  });
-  $: filteredPeople = peopleDirectory.filter((person) => {
-    if (!searchQuery) return false;
-    return `${person.name} ${person.handle.replace(/^@+/, '')} ${person.sports}`.toLowerCase().includes(searchQuery);
-  });
   $: filteredIncomingRequests = incomingRequests.filter((request) => {
     if (!searchQuery) return true;
     return `${request.name} ${request.handle.replace(/^@+/, '')} ${request.sports}`.toLowerCase().includes(searchQuery);
   });
-  $: displayedPeople = searchQuery ? filteredPeople : filteredCandidates;
+  $: displayedPeople = searchQuery ? playerSearchResults : friendCandidates;
+  $: schedulePlayerSearch(searchQuery);
   $: chatEvents = userEventList.filter((event) => joinedEventIds.has(event.id) && event.status !== 'completed' && event.status !== 'cancelled');
   $: hasActiveChats = chatEvents.length > 0;
   $: visibleEvents = eventsSegment === 'hosted'
@@ -454,6 +438,26 @@
     }
   }
 
+  /** @param {string} query @param {boolean} [keepResults] */
+  function schedulePlayerSearch(query, keepResults = false) {
+    clearTimeout(playerSearchTimer);
+    const version = ++playerSearchVersion;
+    if (!keepResults) playerSearchResults = [];
+    playerSearchError = false;
+    playerSearchLoading = Boolean(query);
+    if (!query) return;
+    playerSearchTimer = setTimeout(async () => {
+      try {
+        const results = await searchPlayers(query);
+        if (!destroyed && version === playerSearchVersion) playerSearchResults = results;
+      } catch (error) {
+        if (!destroyed && version === playerSearchVersion) playerSearchError = true;
+      } finally {
+        if (!destroyed && version === playerSearchVersion) playerSearchLoading = false;
+      }
+    }, 250);
+  }
+
   async function refreshFriends(userId = session?.id) {
     if (!userId) return;
     friendsLoading = true;
@@ -463,6 +467,7 @@
       friendList = friendData.friends;
       friendCandidates = friendData.candidates;
       peopleDirectory = friendData.people;
+      if (searchQuery) schedulePlayerSearch(searchQuery, true);
       incomingRequests = friendData.incomingRequests;
     } catch (friendsError) {
       console.error('Failed to load friends:', friendsError);
@@ -549,7 +554,7 @@
     chat.close();
     profileSheet = null;
     passwordSheetOpen = false;
-    passwordDraft = { password: '', confirmPassword: '' };
+    passwordDraft = { password: '', confirmPassword: '', nonce: '' };
     discoveryFilters.homeSportsOpen = false;
     discoveryFilters.homeEsportsOpen = false;
   }
@@ -745,7 +750,10 @@
       showNotice('Choose a date and time in the future');
       return;
     }
-    editEvent = { ...editEvent, capacity: Math.max(Number(editEvent.capacity), selectedEvent.members) };
+    if (Number(editEvent.capacity) < selectedEvent.members) {
+      showNotice('Capacity cannot be lower than the current player count');
+      return;
+    }
     eventSaving = true;
     try {
       if (selectedEvent.eventType === 'esports') await updateEsportsEvent(selectedEvent.id, editEvent);
@@ -920,6 +928,7 @@
   }
 
   onDestroy(() => {
+    clearTimeout(playerSearchTimer);
     destroyed = true;
     chat.close();
     if (noticeTimer !== null) {
@@ -1066,7 +1075,6 @@
       active = 'profile';
       hasSelectedEvent = false;
       selectedEvent = null;
-      chat.close();
       ratings.closeRatingSheet();
       return;
     }
@@ -1233,7 +1241,7 @@
   }
 
   function openPasswordSheet() {
-    passwordDraft = { password: '', confirmPassword: '' };
+    passwordDraft = { password: '', confirmPassword: '', nonce: '' };
     passwordSheetOpen = true;
     profileSheet = null;
   }
@@ -1241,7 +1249,21 @@
   function closePasswordSheet() {
     if (passwordSaving) return;
     passwordSheetOpen = false;
-    passwordDraft = { password: '', confirmPassword: '' };
+    passwordDraft = { password: '', confirmPassword: '', nonce: '' };
+  }
+
+  async function sendPasswordCode() {
+    if (passwordSaving) return;
+    passwordSaving = true;
+    try {
+      const { error } = await requestPasswordChangeCode();
+      if (error) throw error;
+      showNotice('Check your email for a verification code.');
+    } catch (error) {
+      showNotice(userFacingError(error, 'Could not send a verification code.'));
+    } finally {
+      passwordSaving = false;
+    }
   }
 
   async function changePassword() {
@@ -1262,10 +1284,14 @@
 
     passwordSaving = true;
     try {
-      const { error } = await updatePassword(password);
+      const { error } = await updatePassword(password, passwordDraft.nonce.trim());
+      if (error?.code === 'reauthentication_needed' || error?.code === 'reauthentication_not_valid') {
+        showNotice('Request a verification code and enter it to change your password.');
+        return;
+      }
       if (error) throw error;
       passwordSheetOpen = false;
-      passwordDraft = { password: '', confirmPassword: '' };
+      passwordDraft = { password: '', confirmPassword: '', nonce: '' };
       showNotice('Password updated');
     } catch (passwordError) {
       showNotice(userFacingError(passwordError, 'Could not update your password.'));
@@ -1318,6 +1344,7 @@
       {focusFormControl} {friendsLoadError} {friendList} {friendCandidates} {incomingRequests}
       {friendsLoading} {refreshFriends} {filteredIncomingRequests} {openPlayerProfile} {friendAction}
       {acceptFriendRequest} {declineFriendRequest} {searchQuery} {displayedPeople} {sendFriendRequest}
+      {playerSearchLoading} {playerSearchError} retryPlayerSearch={() => schedulePlayerSearch(searchQuery)}
       {acceptSearchResult} {filteredFriends} {removeFriend}
     />
   {:else if active === 'stats'}
@@ -1367,7 +1394,7 @@
   {/if}
 
   {#if passwordSheetOpen}
-    <PasswordSheet {closePasswordSheet} {passwordDraft} {focusFormControl} {passwordSaving} {changePassword} />
+    <PasswordSheet {closePasswordSheet} {passwordDraft} {focusFormControl} {passwordSaving} {changePassword} {sendPasswordCode} />
   {/if}
 
   {#if profileSheet === 'notifications'}
@@ -1385,7 +1412,7 @@
     />
   {/if}
   <footer class="site-footer">built and maintained by Sanjay Shashibushan</footer>
-  {#if notice}<div class="toast" in:fly={{ y: 24, duration: 360, opacity: 0, easing: backOut }} out:fly={{ y: 28, duration: 220, opacity: 0, easing: cubicIn }}>{notice}</div>{/if}
+  {#if notice}<div class="toast" role="status" in:fly={{ y: 24, duration: 360, opacity: 0, easing: backOut }} out:fly={{ y: 28, duration: 220, opacity: 0, easing: cubicIn }}>{notice}</div>{/if}
 </div>
 <Walkthrough tour={walkthrough}>
   {#snippet children(step, alternate)}

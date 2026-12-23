@@ -43,12 +43,10 @@ Private profile contact fields are not selectable by authenticated clients. The 
 
 The public player statistics RPC includes both regular sports and esports activity.
 
-## Migration note
+## Migrations and verification
 
-The live Supabase project contains additional migration history from the earlier backend implementation than is present in this archive. The live database is currently authoritative. Before the production deployment is treated as reproducible from a clean checkout, the remaining historical migrations should be pulled/reconciled into `supabase/migrations/` using the Supabase CLI.
+The checked-in migrations rebuild Huddl from an empty Supabase database. GitHub CI starts a clean local stack and runs the SQL authorization tests.
 
-Do not hand-edit the live migration history. New schema changes should be added as normal forward migrations.
+Use forward migrations for changes. Before a hosted release, compare the target migration ledger and confirm that a dry run lists only the intended migration files. Apply the schema and deploy the matching application together when a client depends on a new RPC.
 
-The file `20261009041000_final_access_guardrails.sql` is a candidate forward migration from the final code audit. It has **not** been applied to the production database or tested against a staging copy in this delivery. It intentionally changes client table-write permissions and routes membership, lifecycle, and rating writes through guarded RPCs. Review it against the live schema, apply it in staging, and test the full join/leave/request/complete/rating flows before applying to production.
-
-V2 adds `20261018090000_private_event_preview_and_access.sql`. It protects event details with column grants and member-aware RPCs, makes event edits transactional, routes friend writes through checked functions, and makes event messages append-only for clients. The migration depends on the existing historical schema and the `host_rated_at` guardrail. Reconcile the archived migration history, apply the existing guardrail prerequisites in staging, then apply this migration and verify the app against that staging database before production rollout. The new RPC names and parameters are implemented in the V2 client; deploying the client without the migration will make event discovery and edits fail.
+Secure password changes are enabled in the local Auth configuration. Before a coordinated hosted rollout, verify the same setting on the target Auth project and test password changes and recovery using staging email delivery.
