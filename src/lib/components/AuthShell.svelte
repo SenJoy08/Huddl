@@ -2,6 +2,7 @@
   export let eyebrow = 'WELCOME TO HUDDL';
   export let title = 'Find your next game.';
   export let subtitle = '';
+  export let showTaglines = true;
 </script>
 
 <div class="auth-page">
@@ -10,15 +11,15 @@
   <main class="auth-wrap">
     <header class="brand">
       <div class="brand-mark">H</div>
-      <div><strong>HUDDL</strong><span>Play together.</span></div>
+      <div><strong>HUDDL</strong>{#if showTaglines}<span>Play together.</span>{/if}</div>
     </header>
     <section class="auth-card">
-      <p class="eyebrow">{eyebrow}</p>
+      {#if eyebrow}<p class="eyebrow">{eyebrow}</p>{/if}
       <h1>{title}</h1>
       {#if subtitle}<p class="subtitle">{subtitle}</p>{/if}
       <slot />
     </section>
-    <p class="footer-note">Built for finding people who want to play.</p>
+    {#if showTaglines}<p class="footer-note">Built for finding people who want to play.</p>{/if}
     <nav class="legal-links" aria-label="Huddl information"><a href="/about">About</a><a href="/privacy">Privacy policy</a><a href="/terms">Terms of service</a></nav>
   </main>
 </div>

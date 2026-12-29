@@ -54,7 +54,7 @@
   });
 </script>
 
-<div class="app-shell" data-tour-scene inert>
+<div class="app-shell" data-tour-scene inert aria-hidden="true">
   {#if step.id === 'access'}
     <EventDetails selectedEvent={demoEvent} {avatarColorForId} {eventStartTimestamp}
       closeEvent={noop} openPlayerProfile={noop} isEventHostById={() => false}
@@ -83,8 +83,10 @@
       openEvent={noop} openPlayerProfile={noop} />
   {/if}
 
-  <button type="button" class="create" data-tour="create-game" aria-label="Create event"><Icon name="plus" size={29} stroke={3}/></button>
-  <BottomNav active={step.screen} onNavigate={noop} />
+  {#if step.id !== 'filters' || !alternate}
+    <button type="button" class="create" data-tour="create-game" aria-label="Create event"><Icon name="plus" size={29} stroke={3}/></button>
+    <BottomNav active={step.screen} onNavigate={noop} />
+  {/if}
   {#if step.id === 'create' && alternate}
     <EventEditor showCreate={true} showEdit={false} focusFormControl={noop} {sports}
       newEvent={previewDraft} editEvent={previewDraft} {esportsGames} {skillLevels}
