@@ -64,7 +64,13 @@ try {
     let preservedQuery;
     if (width === 320) {
       await page.waitForURL('**/onboarding');
-      await page.getByRole('button',{name:/^Football/}).click();
+      assert.deepEqual(await page.getByRole('heading').allTextContents(), ['What do you play?']);
+      const sport = page.getByRole('button',{name:'Football',exact:true});
+      await sport.click();
+      assert.equal(await sport.getAttribute('aria-pressed'),'true');
+      const skill = page.getByRole('group',{name:'Football skill level'}).getByRole('button',{name:'Beginner'});
+      await skill.click();
+      assert.equal(await skill.getAttribute('aria-pressed'),'true');
       await page.getByRole('button',{name:'Finish setup'}).click();
       await step('welcome').waitFor();
       duringTour = true;
@@ -91,11 +97,11 @@ try {
       }
     }
 
-    async function bounds(id, hasTarget) {
-      await page.waitForFunction(({id,hasTarget})=>{
+    async function bounds(id, target) {
+      await page.waitForFunction(({id,target})=>{
         const card = document.querySelector(`[data-tour-step="${id}"]`);
         const spot = document.querySelector('[data-tour-spotlight]');
-        if (!card || Boolean(spot) !== hasTarget) return false;
+        if (!card || Boolean(spot) !== Boolean(target)) return false;
         const rect = card.getBoundingClientRect();
         if (rect.left < 0 || rect.top < 0 || rect.right > innerWidth || rect.bottom > innerHeight) return false;
         const controlsFit = [...card.querySelectorAll('button')].every(button => {
@@ -104,22 +110,37 @@ try {
         });
         if (!controlsFit) return false;
         if (!spot) return true;
+        const border = getComputedStyle(spot);
+        if (border.borderTopStyle !== 'solid' || parseFloat(border.borderTopWidth) < 3) return false;
         const anchor = spot.getBoundingClientRect();
+        const highlighted = document.querySelector(`[data-tour-scene] [data-tour="${target}"]`)?.getBoundingClientRect();
+        if (!highlighted || anchor.left > Math.max(0, highlighted.left) || anchor.top > Math.max(0, highlighted.top) ||
+          anchor.right < Math.min(innerWidth, highlighted.right) || anchor.bottom < Math.min(innerHeight, highlighted.bottom)) return false;
         return rect.right <= anchor.left || rect.left >= anchor.right || rect.bottom <= anchor.top || rect.top >= anchor.bottom;
-      },{id,hasTarget},{timeout:6000});
+      },{id,target},{timeout:6000});
     }
 
     for (const definition of WALKTHROUGH_STEPS) {
       const id = definition.id;
       phase = width + ' ' + id;
       await step(id).waitFor();
-      await bounds(id,Boolean(definition.target));
+      await bounds(id,definition.target);
+      assert.deepEqual(await dialog.getByRole('heading').allTextContents(), [definition.title]);
+      assert.equal(await dialog.locator('p').count(), 0);
+      if (width === 430) {
+        assert.ok(await page.evaluate(() => matchMedia('(prefers-reduced-motion: reduce)').matches));
+        assert.equal(await dialog.getByRole('heading').evaluate(el => getComputedStyle(el).animationName), 'none');
+        assert.equal(await page.locator('[data-tour-shade]').evaluate(el => getComputedStyle(el).animationName), 'none');
+      }
+      if (id === 'welcome' && width === 320) {
+        await page.screenshot({path:`${screenshots}/welcome-320.png`,animations:'disabled'});
+      }
       assert.ok(await workspace.evaluate(el=>el.hidden && el.inert));
       if (id === 'cards' && width === 320) {
         await page.locator('[data-tour-scene] [data-tour="event-card"]').filter({hasText:'Example · Park football'}).waitFor();
         // A missing target should not hide the controls or block progress.
         await page.locator('[data-tour-scene] [data-tour="event-card"]').evaluate(el=>el.style.display='none');
-        await bounds(id,false);
+        await bounds(id,undefined);
       }
       if (id === 'cards' && width === 390) {
         const before = await page.locator('[data-tour-spotlight]').boundingBox();
@@ -128,7 +149,7 @@ try {
           const rect = document.querySelector('[data-tour-spotlight]')?.getBoundingClientRect();
           return rect && Math.abs(rect.top-y)>10;
         },before.y,{timeout:4000});
-        await bounds(id,true);
+        await bounds(id,definition.target);
       }
       if (definition.action) {
         await dialog.getByRole('button',{name:definition.action.label,exact:true}).click();
@@ -141,7 +162,7 @@ try {
         }[id];
         const marker = page.locator('[data-tour-scene] ' + alternateMarker);
         await marker.waitFor();
-        await bounds(id,true);
+        await bounds(id,definition.action.alternateTarget ?? definition.target);
         if (id === 'access') {
           assert.match(await marker.innerText(),/Request to join/);
           await marker.locator('button').evaluate(button=>button.click());
@@ -155,7 +176,7 @@ try {
           await page.screenshot({path:`${screenshots}/${id}-${width}.png`,animations:'disabled'});
         }
         await dialog.getByRole('button',{name:definition.action.alternateLabel,exact:true}).click();
-        await bounds(id,true);
+        await bounds(id,definition.target);
       }
       if (width === 1024 && id === 'profile') {
         await page.screenshot({path:`${screenshots}/profile-1024.png`,animations:'disabled'});
@@ -167,7 +188,7 @@ try {
         await step('complete').waitFor();
         await dialog.getByRole('button',{name:'Finish',exact:true}).click();
       } else {
-        await dialog.getByRole('button',{name:'Next',exact:true}).click();
+        await dialog.getByRole('button',{name:id === 'welcome' ? 'Start tour' : 'Next',exact:true}).click();
       }
     }
     await dialog.waitFor({state:'hidden'});
