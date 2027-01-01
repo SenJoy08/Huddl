@@ -25,7 +25,7 @@
 <article class="card {event.color}" data-tour="event-card">
   <button class="card-main" type="button" onclick={onOpen} aria-label={`Open ${event.title}`}>
     {#if event.visibility !== 'Private' || event.isMember}
-      <div class="topline"><span>{event.sport}</span><span>{event.status === 'full' ? 'FULL' : event.skill}</span></div>
+      <div class="topline"><span>{event.sport}</span><span>{event.tournament?.state === 'in_progress' ? 'In progress' : event.status === 'full' ? 'FULL' : event.tournament ? 'Tournament' : event.skill}</span></div>
     {/if}
     <div class="title-wrap">
       <h3 class:expanded={titleExpanded}>{event.title}</h3>

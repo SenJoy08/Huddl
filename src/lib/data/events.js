@@ -17,7 +17,8 @@ export async function loadPendingRequester(requestId) {
 /** @typedef {{ id: string, event_id: string, user_id: string, status: string }} EventRequestRow */
 /** @typedef {{ id: string, display_name: string|null, handle: string|null }} ProfileRow */
 
-/** @typedef {{ id: string, eventType: 'sport' | 'esports', sport: string, gameId?: string, title: string, date: string, dateValue: string, time: string, location: string, host: string, hostId: string, members: number, capacity: number, skill: string, color: string, description: string, visibility: string, status: string, pendingRequests: number, pendingRequestId?: string|null, hasRequested: boolean, isMember: boolean, ratingsSubmitted?: boolean, platform?: string|null, gameMode?: string|null, memberProfiles?: { id:string,name:string,handle:string,color:string }[] }} HuddlEvent */
+/** @typedef {{ event_id:string,state:'registration'|'in_progress'|'completed',host_plays:boolean }} TournamentBadge */
+/** @typedef {{ id: string, eventType: 'sport' | 'esports', sport: string, gameId?: string, title: string, date: string, dateValue: string, time: string, location: string, host: string, hostId: string, members: number, capacity: number, skill: string, color: string, description: string, visibility: string, status: string, pendingRequests: number, pendingRequestId?: string|null, hasRequested: boolean, isMember: boolean, ratingsSubmitted?: boolean, platform?: string|null, gameMode?: string|null, tournament?: TournamentBadge, memberProfiles?: { id:string,name:string,handle:string,color:string }[] }} HuddlEvent */
 
 /** @param {string} id */
 function colorForId(id) {
@@ -81,13 +82,15 @@ async function hydrateEvents(eventRows, userId) {
   const eventIds = eventRows.map((row) => row.id);
   const hostIds = [...new Set(eventRows.map((row) => row.host_id).filter(Boolean))];
 
-  const [sportResult, esportsResult, memberResult, requestResult, hostResult] = await Promise.all([
+  const [sportResult, esportsResult, memberResult, requestResult, hostResult, tournamentResult] = await Promise.all([
     supabase.from('event_sports').select('event_id, sport_id, skill_level_code').in('event_id', eventIds),
     supabase.rpc('get_event_esports_previews', { p_event_ids: eventIds }),
     supabase.from('event_members').select('event_id, user_id, role').in('event_id', eventIds),
     supabase.from('event_join_requests').select('id, event_id, user_id, status').eq('status', 'pending').in('event_id', eventIds),
-    supabase.from('profiles').select('id, display_name, handle').in('id', hostIds)
+    supabase.from('profiles').select('id, display_name, handle').in('id', hostIds),
+    supabase.rpc('get_tournament_badges', { p_event_ids: eventIds })
   ]);
+  const tournaments = new Map(/** @type {TournamentBadge[]} */ (tournamentResult.data ?? []).map(row => [row.event_id, row]));
 
   const firstError = sportResult.error ?? esportsResult.error ?? memberResult.error ?? requestResult.error ?? hostResult.error;
   if (firstError) {
@@ -103,8 +106,9 @@ async function hydrateEvents(eventRows, userId) {
       location: row.location_name ?? 'Location shared after joining',
       host: 'Player',
       hostId: row.host_id,
-      members: row.member_count ?? 0,
-      capacity: row.capacity ?? 0,
+      members: Math.max(0, (row.member_count ?? 0) - (tournaments.get(row.id)?.host_plays === false ? 1 : 0)),
+      capacity: (row.capacity ?? 0) - (tournaments.get(row.id)?.host_plays === false ? 1 : 0),
+      tournament: tournaments.get(row.id),
       skill: 'Intermediate',
       color: row.event_type_code === 'esports' ? 'esports' : 'mint',
       description: row.description ?? 'A new Huddl event.',
@@ -179,9 +183,11 @@ async function hydrateEvents(eventRows, userId) {
         : 'Sport';
 
     const members = membersByEvent.get(row.id) ?? [];
+    const tournament = tournaments.get(row.id);
+    const organizerSlots = tournament?.host_plays === false ? 1 : 0;
     const pendingRequests = requestsByEvent.get(row.id) ?? [];
     const host = hostNameById.get(row.host_id) ?? 'Player';
-    const memberProfiles = members.map(/** @param {EventMemberRow} member */ (member) => {
+    const memberProfiles = members.filter(member => !organizerSlots || member.role !== 'host').map(/** @param {EventMemberRow} member */ (member) => {
       const profile = profileById.get(member.user_id);
       return {
         id: member.user_id,
@@ -203,8 +209,9 @@ async function hydrateEvents(eventRows, userId) {
       location: row.location_name ?? 'Location shared after joining',
       host,
       hostId: row.host_id,
-      members: row.member_count ?? members.length,
-      capacity: row.capacity ?? 0,
+      members: Math.max(0, (row.member_count ?? members.length) - organizerSlots),
+      capacity: (row.capacity ?? 0) - organizerSlots,
+      tournament,
       skill: skillNameByCode.get((isEsports ? esportsRow?.skill_level_code : sportRow?.skill_level_code) ?? '') ?? 'Intermediate',
       color: isEsports ? 'esports' : colorForSport(label),
       description: row.description ?? 'A new Huddl event.',
@@ -251,7 +258,7 @@ export async function loadUserEvents(userId) {
   return hydrateEvents(eventRows ?? [], userId);
 }
 
-/** @param {{title:string,description:string,dateValue:string,time:string,location:string,capacity:number|string,visibility:string,sport:string,skill:string}} form */
+/** @param {{title:string,description:string,dateValue:string,time:string,location:string,capacity:number|string,visibility:string,sport:string,skill:string,tournament?:boolean,hostPlays?:boolean}} form */
 export async function createSportEvent(form) {
   const [{ data: sportRow, error: sportError }, { data: skillRow, error: skillError }] = await Promise.all([
     supabase.from('sports').select('id').eq('name', form.sport).maybeSingle(),
@@ -264,7 +271,7 @@ export async function createSportEvent(form) {
   if (!skillRow?.code) throw new Error('Selected skill level is unavailable.');
 
   const startsAt = startsAtIso(form.dateValue, form.time);
-  const { data: eventId, error } = await supabase.rpc('create_sport_event', {
+  const args = {
     p_title: form.title.trim(),
     p_description: form.description?.trim() || null,
     p_starts_at: startsAt,
@@ -273,7 +280,10 @@ export async function createSportEvent(form) {
     p_visibility: form.visibility === 'Private' ? 'private' : 'public',
     p_sport_id: sportRow.id,
     p_skill_level_code: skillRow.code
-  });
+  };
+  const { data: eventId, error } = form.tournament
+    ? await supabase.rpc('create_singles_tournament', { ...args, p_host_plays: form.hostPlays !== false })
+    : await supabase.rpc('create_sport_event', args);
 
   if (error) throw error;
   return eventId;

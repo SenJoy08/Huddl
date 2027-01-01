@@ -157,6 +157,7 @@ try {
           filters:'[data-tour="advanced-filters"]',
           access:'[data-tour="join-game"]',
           create:'[data-tour="event-editor"]',
+          tournaments:'[data-tour="tournament-bracket"]',
           events:'[aria-label="Event lists"] [aria-selected="true"]',
           profile:'[data-tour="profile-quick-access"]'
         }[id];
@@ -217,7 +218,7 @@ try {
       await workspace.getByRole('button', {name:new RegExp(searchName)}).waitFor();
     }
     assert.deepEqual(pageErrors,[]);
-    console.log(`${width}px passed all 12 steps, preview interactions and zero write attempts.`);
+    console.log(`${width}px passed all ${WALKTHROUGH_STEPS.length} steps, preview interactions and zero write attempts.`);
     await context.close();
   }
 } catch(error) {

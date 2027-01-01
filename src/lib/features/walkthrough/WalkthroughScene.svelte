@@ -10,6 +10,8 @@
   import NotificationsSheet from '#lib/features/notifications/NotificationsSheet.svelte';
   import ProfileScreen from '#lib/features/profile/ProfileScreen.svelte';
   import StatsScreen from '#lib/features/stats/StatsScreen.svelte';
+  import TournamentBracket from '#lib/features/tournaments/TournamentBracket.svelte';
+  import { buildBracket } from '#lib/features/tournaments/bracket.js';
   import { createDiscoveryFilters } from '#lib/features/events/discovery.svelte.js';
   import { eventStartTimestamp } from '#lib/features/events/local-date.js';
 
@@ -34,6 +36,12 @@
     id: 'tour-example-notification', title: 'Example · Game updated',
     message: 'A host changed the start time.', time: 'Just now', unread: true
   };
+  /** @type {import('#lib/features/tournaments/bracket.js').Tournament} */
+  const bracketExample = {
+    id: 'tour-bracket', title: 'Example · Tennis knockout', state: 'in_progress',
+    players: [{id:'example-a',name:'Example player A'}, {id:'example-b',name:'Example player B'}],
+    matches: buildBracket(['example-a','example-b'])
+  };
 
   let recentEvents = $derived(eventList.filter(event => (event.status === 'upcoming' || event.status === 'full') && eventStartTimestamp(event) > Date.now()));
   let demoEvent = $derived(alternate
@@ -55,7 +63,12 @@
 </script>
 
 <div class="app-shell" data-tour-scene inert aria-hidden="true">
-  {#if step.id === 'access'}
+  {#if step.id === 'tournaments' && alternate}
+    <main class="screen">
+      <header class="toolbar"><h1>{bracketExample.title}</h1></header>
+      <TournamentBracket tournament={bracketExample} />
+    </main>
+  {:else if step.id === 'access'}
     <EventDetails selectedEvent={demoEvent} {avatarColorForId} {eventStartTimestamp}
       closeEvent={noop} openPlayerProfile={noop} isEventHostById={() => false}
       openSelectedEventRating={noop} eventAction="" startEdit={noop} finishSelectedEvent={noop}

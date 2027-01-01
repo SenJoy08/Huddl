@@ -66,6 +66,10 @@
         <span class="setting-leading"><span class="setting-icon calendar"><Icon name="calendar" size={17}/></span><span><strong>Your events</strong><small>Hosted and joined games</small></span></span>
         <Icon name="chevron" size={18}/>
       </button>
+      <a class="tournaments-setting" href="/tournaments">
+        <span class="setting-leading"><span class="setting-icon preferences"><Icon name="bolt" size={17}/></span><span><strong>Tournaments</strong><small>Saved and hosted brackets</small></span></span>
+        <Icon name="chevron" size={18}/>
+      </a>
       <button onclick={openAccountSettings}>
         <span class="setting-leading"><span class="setting-icon account"><Icon name="user" size={17}/></span><span><strong>Account settings</strong><small>Profile and password</small></span></span>
         <Icon name="chevron" size={18}/>
@@ -86,3 +90,7 @@
     <Icon name="chevron" size={18}/>
   </button>
 </main>
+
+<style>
+  .tournaments-setting{min-height:44px;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:9px 12px;border:2px solid #171717;border-radius:16px;background:#e9e5ff;color:#171717}
+</style>

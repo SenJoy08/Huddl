@@ -68,11 +68,11 @@
   import { createWalkthrough } from '#lib/features/walkthrough/walkthrough.svelte.js';
   import { backOut, cubicIn } from 'svelte/easing';
   import { fade, fly, scale, slide } from 'svelte/transition';
-  import { goto } from '$app/navigation';
+  import { goto, replaceState } from '$app/navigation';
 
-  /** @typedef {{ id: string, sport: string, title: string, startsAt?: string, date: string, dateValue?: string, time?: string, location: string, host: string, hostId?: string, members: number, capacity: number, skill: string, color: string, description: string, visibility?: string, status?: string, pendingRequests?: number, pendingRequestId?: string | null, hasRequested?: boolean, isMember?: boolean, ratingsSubmitted?: boolean, eventType?: 'sport' | 'esports', platform?: string | null, gameMode?: string | null, gameId?: string, memberProfiles?: { id:string, name:string, handle:string, color:string }[] }} MockEvent */
+  /** @typedef {{ id: string, sport: string, title: string, startsAt?: string, date: string, dateValue?: string, time?: string, location: string, host: string, hostId?: string, members: number, capacity: number, skill: string, color: string, description: string, visibility?: string, status?: string, pendingRequests?: number, pendingRequestId?: string | null, hasRequested?: boolean, isMember?: boolean, ratingsSubmitted?: boolean, eventType?: 'sport' | 'esports', platform?: string | null, gameMode?: string | null, gameId?: string, tournament?:import('#lib/data/events.js').TournamentBadge, memberProfiles?: { id:string, name:string, handle:string, color:string }[] }} MockEvent */
   /** @typedef {{ games: number, hosted: number, rating: number|null, ratingCount: number, attendance: number|null, sports: { name: string, games: number }[] }} HuddlStats */
-  /** @typedef {{ title: string, eventType: 'sport' | 'esports', sport: string, gameId: string, platform: string, gameMode: string, dateValue: string, time: string, location: string, capacity: number, skill: string, visibility: string, description: string }} EventForm */
+  /** @typedef {{ title: string, eventType: 'sport' | 'esports', sport: string, gameId: string, platform: string, gameMode: string, dateValue: string, time: string, location: string, capacity: number, skill: string, visibility: string, description: string, tournament?:boolean, hostPlays?:boolean }} EventForm */
 
   /** @param {unknown} error @param {string} fallback */
   function userFacingError(error, fallback) {
@@ -98,6 +98,7 @@
   export let initialProfile;
   /** @type {string} */
   export let profileError;
+  export let tournamentRequested = false;
   const ratings = createRatings(() => session, userFacingError, showNotice, (eventId) => {
     eventList = eventList.map((event) => event.id === eventId ? { ...event, ratingsSubmitted: true } : event);
     if (selectedEvent?.id === eventId) selectedEvent = { ...selectedEvent, ratingsSubmitted: true };
@@ -319,6 +320,10 @@
     if (!destroyed) walkthrough.launchPending();
   });
 
+  $: if (!checkingWorkspace && !walkthroughOpen && tournamentRequested) {
+    startCreate(true);
+    replaceState('/', {});
+  }
 
   $: unreadNotifications = notifications.filter((item) => item.unread).length;
   $: searchQuery = search.trim().toLowerCase().replace(/^@+/, '');
@@ -665,9 +670,11 @@
     }
   }
 
-  function startCreate() {
+  function startCreate(tournament = false) {
     newEvent = emptyEventForm();
     newEvent.gameId = esportsGames[0]?.id ?? '';
+    newEvent.tournament = tournament;
+    newEvent.hostPlays = true;
     showCreate = true;
   }
 
@@ -681,6 +688,10 @@
       showNotice('Capacity must be a whole number of at least 2');
       return;
     }
+    if (newEvent.tournament && Number(newEvent.capacity) > 32) {
+      showNotice('Tournaments can have up to 32 players');
+      return;
+    }
     if (!isFutureLocalDateTime(newEvent.dateValue, newEvent.time)) {
       showNotice('Choose a date and time in the future');
       return;
@@ -691,13 +702,19 @@
     }
 
     creatingEvent = true;
+    const draft = { ...newEvent };
+    const hostedTournament = draft.tournament && draft.eventType === 'sport';
 
     try {
-      const eventId = newEvent.eventType === 'esports'
-        ? await createEsportsEvent(newEvent)
-        : await createSportEvent(newEvent);
+      const eventId = draft.eventType === 'esports'
+        ? await createEsportsEvent(draft)
+        : await createSportEvent(draft);
       showCreate = false;
       newEvent = emptyEventForm();
+      if (hostedTournament) {
+        await goto('/tournaments?event=' + eventId);
+        return;
+      }
       active = 'home';
       discoveryFilters.filter = 'All';
       discoveryFilters.eventSearch = '';
@@ -731,7 +748,9 @@
       capacity: event.capacity,
       skill: event.skill,
       visibility: event.visibility ?? 'Public',
-      description: event.description
+      description: event.description,
+      tournament: Boolean(event.tournament),
+      hostPlays: event.tournament?.host_plays !== false
     };
     showEdit = true;
   }
@@ -757,7 +776,9 @@
     eventSaving = true;
     try {
       if (selectedEvent.eventType === 'esports') await updateEsportsEvent(selectedEvent.id, editEvent);
-      else await updateSportEvent(selectedEvent.id, editEvent);
+      else await updateSportEvent(selectedEvent.id, {
+        ...editEvent, capacity: Number(editEvent.capacity) + (editEvent.hostPlays === false ? 1 : 0)
+      });
       await refreshEvents();
       showEdit = false;
       showNotice('Event updated');
@@ -1360,7 +1381,7 @@
   {#if !hasSelectedEvent && hasActiveChats}
     <button class="chat-fab" transition:scale={{ duration: 180, start: 0.82 }} aria-label="Open game chats" onclick={chat.open}><Icon name="message" size={25}/></button>
   {/if}
-  {#if !hasSelectedEvent}<button class="create" transition:scale={{ duration: 180, start: 0.82 }} aria-label="Create event" onclick={startCreate}><Icon name="plus" size={29} stroke={3}/></button>{/if}
+  {#if !hasSelectedEvent}<button class="create" transition:scale={{ duration: 180, start: 0.82 }} aria-label="Create event" onclick={() => startCreate()}><Icon name="plus" size={29} stroke={3}/></button>{/if}
 
   <BottomNav {active} onNavigate={navigate}/>
 

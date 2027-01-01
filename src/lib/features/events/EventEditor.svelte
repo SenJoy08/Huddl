@@ -23,7 +23,7 @@
   } = $props();
   let form = $derived(showEdit ? editEvent : newEvent);
 
-  /** @typedef {{ title: string, eventType: 'sport' | 'esports', sport: string, gameId: string, platform: string, gameMode: string, dateValue: string, time: string, location: string, capacity: number, skill: string, visibility: string, description: string }} EventForm */
+  /** @typedef {{ title: string, eventType: 'sport' | 'esports', sport: string, gameId: string, platform: string, gameMode: string, dateValue: string, time: string, location: string, capacity: number, skill: string, visibility: string, description: string, tournament?:boolean }} EventForm */
   let calendarOpen = $state(false);
   let timeWheelOpen = $state(false);
   let calendarMonth = $state(new Date(new Date().getFullYear(), new Date().getMonth(), 1));
@@ -46,6 +46,7 @@
     const next = {
       ...form,
       eventType,
+      tournament: eventType === 'sport' && form.tournament,
       gameId: eventType === 'esports' ? form.gameId || esportsGames[0]?.id || '' : form.gameId,
       platform: eventType === 'sport' ? '' : form.platform,
       gameMode: eventType === 'sport' ? '' : form.gameMode,
@@ -276,10 +277,37 @@
       <button type="button" class="wheel-done" onclick={() => timeWheelOpen = false}>Done · {formatTime(form.time || '10:00')}</button>
     </div>
   {/if}
-  <div class="form-field"><label for="event-capacity">Players</label><input id="event-capacity" type="number" min="2" max="30" bind:value={form.capacity} onpointerup={focusFormControl} ontouchend={focusFormControl} /></div>
+  <div class="capacity-row">
+    <div class="form-field"><label for="event-capacity">Players</label><input id="event-capacity" type="number" min="2" max={form.tournament ? 32 : 30} bind:value={form.capacity} onpointerup={focusFormControl} ontouchend={focusFormControl} /></div>
+    {#if !showEdit && form.eventType === 'sport'}
+      <div class="form-field">
+        <span class="field-label">Format</span>
+        <button class="tournament-switch" class:enabled={form.tournament} type="button" role="switch"
+          aria-checked={Boolean(form.tournament)} onclick={() => newEvent = { ...form, tournament: !form.tournament }}>Tournament
+          <span aria-hidden="true">{form.tournament ? '✓' : '○'}</span>
+        </button>
+      </div>
+    {/if}
+  </div>
+  {#if form.tournament && !showEdit}
+    <div class="form-field tournament-options">
+      <strong>Singles knockout</strong>
+      <label><input type="checkbox" checked={form.hostPlays !== false}
+        onchange={(event) => newEvent = { ...form, hostPlays: event.currentTarget.checked }} /> I’m playing</label>
+    </div>
+  {/if}
   <div class="form-field selector-field"><span class="field-label">Visibility</span><button type="button" class="choice-button" onclick={() => { eventSkillOpen = false; eventSportOpen = false; visibilityOpen = !visibilityOpen; }}><span><strong>{form.visibility}</strong><small>{form.visibility === 'Public' ? 'Anyone can find and join' : 'People request access to join'}</small></span><Icon name="chevron" size={17}/></button>{#if visibilityOpen}<div class="choice-popover visibility-popover" transition:slide={{ duration: 170 }}><div class="choice-list">{#each ['Public','Private'] as visibility}<button type="button" class:selected-choice={form.visibility === visibility} onclick={() => { if (showEdit) editEvent = { ...form, visibility }; else newEvent = { ...form, visibility }; visibilityOpen = false; }}><span class="choice-option-icon">{visibility === 'Public' ? 'P' : 'R'}</span><span class="choice-option-copy"><strong>{visibility}</strong><small>{visibility === 'Public' ? 'Anyone can find and join' : 'Only people you approve can join'}</small></span><span class="choice-check">{form.visibility === visibility ? '✓' : ''}</span></button>{/each}</div></div>{/if}</div>
   <div class="form-field"><label for="event-location">Location</label><input id="event-location" maxlength="200" bind:value={form.location} placeholder="Court, park or arena" onpointerup={focusFormControl} ontouchend={focusFormControl} /></div>
   <div class="form-field selector-field"><span class="field-label">Skill level</span><button type="button" class="choice-button" onclick={() => { eventSkillOpen = !eventSkillOpen; eventSportOpen = false; eventGameOpen = false; eventTypeOpen = false; visibilityOpen = false; }}><span><strong>{form.skill}</strong><small>Set the level expected for this game</small></span><Icon name="chevron" size={17}/></button>{#if eventSkillOpen}<div class="choice-popover skill-popover" transition:slide={{ duration: 170 }}><div class="choice-list skill-option-list">{#each skillLevels as level}<button type="button" class:selected-choice={form.skill === level} onclick={() => { if (showEdit) editEvent = { ...form, skill: level }; else newEvent = { ...form, skill: level }; eventSkillOpen = false; }}><span class="choice-option-icon">{skillLevels.indexOf(level) + 1}</span><span class="choice-option-copy"><strong>{level}</strong><small>{level === 'Beginner' ? 'New to the sport or game' : level === 'Amateur' ? 'Some experience and basic confidence' : level === 'Intermediate' ? 'Comfortable playing full games' : level === 'Seasoned' ? 'Strong, experienced player' : 'High-level competitive player'}</small></span><span class="choice-check">{form.skill === level ? '✓' : ''}</span></button>{/each}</div></div>{/if}</div>
   <div class="form-field"><label for="event-description">Description</label><textarea id="event-description" maxlength="2000" bind:value={form.description} placeholder="Anything players should know?" rows="3" onpointerup={focusFormControl} ontouchend={focusFormControl}></textarea></div>
-  <button class="primary" disabled={showEdit ? eventSaving : creatingEvent} onclick={showEdit ? saveEdit : create}>{showEdit ? (eventSaving ? 'Saving…' : 'Save changes') : creatingEvent ? 'Creating…' : 'Create event'}</button>
+  <button class="primary" disabled={showEdit ? eventSaving : creatingEvent} onclick={showEdit ? saveEdit : create}>{showEdit ? (eventSaving ? 'Saving…' : 'Save changes') : creatingEvent ? 'Creating…' : form.tournament ? 'Publish tournament' : 'Create event'}</button>
 </Sheet>
+
+<style>
+  .capacity-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,118px),1fr));gap:8px}
+  .tournament-switch,.tournament-options{border:2px solid #171717;border-radius:14px;background:#fff;padding:8px 9px}
+  .tournament-switch{width:100%;display:flex;justify-content:space-between;align-items:center;gap:5px;min-height:44px;font:800 12px Quicksand,Arial,sans-serif}
+  .tournament-switch.enabled,.tournament-options{background:#e9e5ff}
+  .tournament-options label{display:flex;align-items:center;min-height:44px;gap:8px}
+  .tournament-options input{width:18px;height:18px;accent-color:#403477}
+</style>
