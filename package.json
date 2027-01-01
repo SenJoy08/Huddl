@@ -28,7 +28,10 @@
   },
   "overrides": {
     "@mapbox/node-pre-gyp": {
-      "tar": "8.1.10"
+      "tar": "8.2.4"
+    },
+    "@vercel/nft": {
+      "glob": "15.0.14"
     }
   },
   "engines": {
