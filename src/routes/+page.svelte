@@ -1,5 +1,6 @@
 <script>
   import { goto } from '$app/navigation';
+  import { page } from '$app/state';
   import { onMount } from 'svelte';
   import { getSession, onAuthStateChange } from '#lib/auth/session.js';
   import { loadUserProfile } from '#lib/data/profile.js';
@@ -12,6 +13,7 @@
   let initialProfile = $state.raw(null);
   let profileError = $state('');
   let checkingAuth = $state(true);
+  let tournamentRequested = $derived(page.url.searchParams.get('create') === 'tournament');
 
   onMount(() => {
     let version = 0;
@@ -86,7 +88,7 @@
   <div class="auth-loading">Loading Huddl…</div>
 {:else if session}
   {#key session.id}
-    <HuddlWorkspace {session} {initialProfile} {profileError} />
+    <HuddlWorkspace {session} {initialProfile} {profileError} {tournamentRequested} />
   {/key}
 {:else}
   <div class="auth-loading">Redirecting to login…</div>

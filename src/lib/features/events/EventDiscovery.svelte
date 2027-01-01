@@ -262,6 +262,9 @@
       {/each}
     </div>
   {/if}
+  <a class="tournaments-link" href="/tournaments" data-tour="tournaments">
+    <Icon name="bolt" size={17} /> Tournaments <Icon name="chevron" size={16} />
+  </a>
   <section>
     <div class="section-head discovery-head" data-tour="discovery">
       <div><h2>{eventSearchQuery ? 'Search results' : 'Upcoming'}</h2><span>{discoveryEvents.length} {discoveryEvents.length === 1 ? 'game' : 'games'}</span></div>
@@ -292,3 +295,7 @@
     </button>
   {/if}
 </main>
+
+<style>
+  .tournaments-link{display:flex;align-items:center;gap:7px;width:max-content;max-width:100%;min-height:44px;margin:0 0 14px;padding:7px 10px;background:#e9e5ff;border:2px solid #171717;border-radius:14px;box-shadow:-3px 4px #d7d5da;font:800 12px Quicksand,Arial,sans-serif}
+</style>

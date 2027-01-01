@@ -12,6 +12,8 @@ export const WALKTHROUGH_STEPS = [
     action: { label: 'Show private game', alternateLabel: 'Show public game' } },
   { id: 'create', screen: 'home', target: 'create-game', title: 'Host a game',
     action: { label: 'Preview the form', alternateLabel: 'Close form preview', alternateTarget: 'event-editor' } },
+  { id: 'tournaments', screen: 'home', target: 'tournaments', title: 'Run a tournament',
+    action: { label: 'Preview a bracket', alternateLabel: 'Close bracket preview', alternateTarget: 'tournament-bracket' } },
   { id: 'events', screen: 'profile', target: 'my-events', title: 'Manage your games',
     action: { label: 'Show hosted games', alternateLabel: 'Show joined games' } },
   { id: 'friends', screen: 'friends', target: 'player-search', title: 'Find players by name or handle' },
