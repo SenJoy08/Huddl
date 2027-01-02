@@ -134,9 +134,9 @@
     </form>
   </AuthShell>
 {:else}
-  <AuthShell eyebrow="RESET LINK" title="This link has expired." subtitle="Request a new password reset email and try again.">
-    <button class="primary" type="button" onclick={() => goto('/login')}>
-      Back to log in
+  <AuthShell eyebrow="" title="This reset link is no longer valid" subtitle="Request a new link to change your password.">
+    <button class="primary" type="button" onclick={() => goto('/login?reset=1')}>
+      Request a new reset link
     </button>
   </AuthShell>
 {/if}

@@ -67,7 +67,7 @@
   import WalkthroughScene from '#lib/features/walkthrough/WalkthroughScene.svelte';
   import { createWalkthrough } from '#lib/features/walkthrough/walkthrough.svelte.js';
   import { backOut, cubicIn } from 'svelte/easing';
-  import { fade, fly, scale, slide } from 'svelte/transition';
+  import { fade, fly, slide } from 'svelte/transition';
   import { goto, replaceState } from '$app/navigation';
 
   /** @typedef {{ id: string, sport: string, title: string, startsAt?: string, date: string, dateValue?: string, time?: string, location: string, host: string, hostId?: string, members: number, capacity: number, skill: string, color: string, description: string, visibility?: string, status?: string, pendingRequests?: number, pendingRequestId?: string | null, hasRequested?: boolean, isMember?: boolean, ratingsSubmitted?: boolean, eventType?: 'sport' | 'esports', platform?: string | null, gameMode?: string | null, gameId?: string, tournament?:import('#lib/data/events.js').TournamentBadge, memberProfiles?: { id:string, name:string, handle:string, color:string }[] }} MockEvent */
@@ -107,14 +107,19 @@
   let checkingWorkspace = true;
   let destroyed = false;
   let walkthroughOpen = false;
+  let showTourOffer = false;
   let previousScroll = 0;
+  let eventScroll = 0;
+  /** @type {HTMLDivElement | undefined} */
+  let workspaceContent;
   /** @type {HTMLElement | null} */
   let previousFocus = null;
 
   const walkthrough = createWalkthrough({
     accountId: session.id,
     onOpen() {
-      previousScroll = window.scrollY;
+      showTourOffer = false;
+      previousScroll = workspaceContent?.scrollTop ?? 0;
       previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
       walkthroughOpen = true;
     },
@@ -123,7 +128,8 @@
       if (outcome === 'completed') active = 'home';
       await tick();
       if (destroyed) return;
-      window.scrollTo({ top: outcome === 'completed' ? 0 : previousScroll, behavior: 'instant' });
+      window.scrollTo({ top: 0, behavior: 'instant' });
+      workspaceContent?.scrollTo({ top: outcome === 'completed' ? 0 : previousScroll, behavior: 'instant' });
       if (outcome === 'skipped' && previousFocus?.isConnected) previousFocus.focus({preventScroll: true});
       else {
         const title = document.querySelector('.app-shell:not([data-tour-scene]) .screen h1');
@@ -150,14 +156,14 @@
   let eventAction = '';
   let eventLoadVersion = 0;
   let friendAction = '';
-  let eventsLoading = false;
+  let eventsLoading = true;
   /** @type {import('#lib/data/events.js').DiscoveryOptions} */
   let discoveryOptions = {};
   /** @type {import('#lib/data/events.js').DiscoveryCursor | null} */
   let discoveryCursor = null;
   let loadingMoreEvents = false;
   let eventsLoadError = '';
-  let friendsLoading = false;
+  let friendsLoading = true;
   let friendsLoadError = '';
   let statsLoadError = '';
   let notificationsLoadError = '';
@@ -191,6 +197,7 @@
   let dateOptions = [];
   /** @type {EventForm} */
   let newEvent = emptyEventForm();
+  let eventEditorError = '';
   /** @type {EventForm} */
   let editEvent = emptyEventForm();
   /** @typedef {{ id: string, name: string, handle: string, sports: string, status: string, color: string }} MockFriend */
@@ -235,7 +242,7 @@
   let settingsDraft = { showContact: false, eventNotifications: true, friendNotifications: true, ratingNotifications: true };
   /** @type {HuddlStats} */
   let stats = { ...EMPTY_STATS, sports: [] };
-  let statsLoading = false;
+  let statsLoading = true;
   /** @typedef {{ id: string, type: string, title: string, eventId?: string | null, friendRequestId?: string | null, message: string, time: string, createdAt: string, unread: boolean }} HuddlNotification */
   /** @type {HuddlNotification[]} */
   let notifications = [];
@@ -261,6 +268,7 @@
   /** @type {string[]} */
   let skillLevels = [...DEFAULT_SKILL_LEVELS];
   onMount(async () => {
+    showTourOffer = walkthrough.offerPending();
     if (profileError) showNotice(profileError);
     const userId = session.id;
     try {
@@ -317,7 +325,6 @@
 
     if (!dateOptions.length) dateOptions = buildDateOptions();
     checkingWorkspace = false;
-    if (!destroyed) walkthrough.launchPending();
   });
 
   $: if (!checkingWorkspace && !walkthroughOpen && tournamentRequested) {
@@ -368,21 +375,18 @@
     if (destroyed || loadVersion !== eventLoadVersion) return;
 
     const [discoveryResult, userResult] = results;
-    const errors = [];
-
     if (discoveryResult.status === 'fulfilled') {
       eventList = discoveryResult.value.events;
       discoveryCursor = discoveryResult.value.cursor;
     } else {
       console.error('Failed to load discovery events:', discoveryResult.reason);
-      errors.push(discoveryResult.reason);
+      eventsLoadError = userFacingError(discoveryResult.reason, 'Could not load games right now.');
     }
 
     if (userResult.status === 'fulfilled') {
       userEventList = userResult.value;
     } else {
       console.error('Failed to load user events:', userResult.reason);
-      errors.push(userResult.reason);
     }
 
     joinedEventIds = new Set(
@@ -390,10 +394,6 @@
         .filter((event) => event.isMember || event.hostId === userId)
         .map((event) => event.id)
     );
-
-    if (errors.length > 0) {
-      eventsLoadError = userFacingError(errors[0], 'Could not load games right now.');
-    }
 
     if (selectedEvent) {
       const refreshedSelected = [...eventList, ...userEventList].find((event) => event.id === selectedEvent?.id);
@@ -545,6 +545,7 @@
     if (id !== 'home' && id !== 'friends' && id !== 'stats' && id !== 'profile') return;
     if (ratings.state.submitting) return;
     active = id;
+    workspaceContent?.scrollTo({ top: 0, behavior: 'instant' });
     if (id === 'stats' && session?.id) void refreshStats(session.id);
     hasSelectedEvent = false;
     selectedEvent = null;
@@ -564,25 +565,14 @@
     discoveryFilters.homeEsportsOpen = false;
   }
 
-  /** @param {string} dateValue @param {string} timeValue */
-  function isFutureLocalDateTime(dateValue, timeValue) {
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(dateValue) || !/^\d{2}:\d{2}$/.test(timeValue)) return false;
-    const [year, month, day] = dateValue.split('-').map(Number);
-    const [hours, minutes] = timeValue.split(':').map(Number);
-    const parsed = new Date(year, month - 1, day, hours, minutes, 0, 0);
-    const exactDateTime = parsed.getFullYear() === year
-      && parsed.getMonth() === month - 1
-      && parsed.getDate() === day
-      && parsed.getHours() === hours
-      && parsed.getMinutes() === minutes;
-    return exactDateTime && parsed.getTime() > Date.now();
-  }
 
   /** @param {MockEvent} event */
   function openEvent(event) {
+    eventScroll = workspaceContent?.scrollTop ?? 0;
     profileSheet = null;
     selectedEvent = event;
     hasSelectedEvent = true;
+    void tick().then(() => workspaceContent?.scrollTo({ top: 0, behavior: 'instant' }));
   }
 
   /** @param {'joined' | 'hosted'} segment */
@@ -595,6 +585,7 @@
     hasSelectedEvent = false;
     selectedEvent = null;
     showEdit = false;
+    void tick().then(() => workspaceContent?.scrollTo({ top: eventScroll, behavior: 'instant' }));
   }
 
   /** @param {PointerEvent | TouchEvent} event */
@@ -671,6 +662,7 @@
   }
 
   function startCreate(tournament = false) {
+    eventEditorError = '';
     newEvent = emptyEventForm();
     newEvent.gameId = esportsGames[0]?.id ?? '';
     newEvent.tournament = tournament;
@@ -680,27 +672,7 @@
 
   async function create() {
     if (creatingEvent) return;
-    if (!newEvent.title.trim() || !newEvent.dateValue || !newEvent.time || !newEvent.location.trim()) {
-      showNotice('Add a title, date, time, and location');
-      return;
-    }
-    if (!Number.isInteger(Number(newEvent.capacity)) || Number(newEvent.capacity) < 2) {
-      showNotice('Capacity must be a whole number of at least 2');
-      return;
-    }
-    if (newEvent.tournament && Number(newEvent.capacity) > 32) {
-      showNotice('Tournaments can have up to 32 players');
-      return;
-    }
-    if (!isFutureLocalDateTime(newEvent.dateValue, newEvent.time)) {
-      showNotice('Choose a date and time in the future');
-      return;
-    }
-    if (newEvent.eventType === 'esports' && !newEvent.gameId) {
-      showNotice('Choose an esports game');
-      return;
-    }
-
+    eventEditorError = '';
     creatingEvent = true;
     const draft = { ...newEvent };
     const hostedTournament = draft.tournament && draft.eventType === 'sport';
@@ -724,7 +696,7 @@
       await refreshEvents();
       showNotice('Event created');
     } catch (createError) {
-      showNotice(userFacingError(createError, 'Could not create this game.'));
+      eventEditorError = userFacingError(createError, 'Couldn’t create your game. Your draft is still here. Try again.');
     } finally {
       creatingEvent = false;
     }
@@ -733,6 +705,7 @@
   /** @param {MockEvent | null} event */
   function startEdit(event) {
     if (!event) return;
+    eventEditorError = '';
     const [datePart, timePart] = event.date.split(', ');
     const option = dateOptions.find((item) => item.label === datePart);
     editEvent = {
@@ -756,23 +729,8 @@
   }
 
   async function saveEdit() {
-    if (eventSaving) return;
-    if (!selectedEvent || !editEvent.title.trim() || !editEvent.dateValue || !editEvent.time || !editEvent.location.trim()) {
-      showNotice('Add a title, date, time, and location');
-      return;
-    }
-    if (!Number.isInteger(Number(editEvent.capacity)) || Number(editEvent.capacity) < 2) {
-      showNotice('Capacity must be a whole number of at least 2');
-      return;
-    }
-    if (!isFutureLocalDateTime(editEvent.dateValue, editEvent.time)) {
-      showNotice('Choose a date and time in the future');
-      return;
-    }
-    if (Number(editEvent.capacity) < selectedEvent.members) {
-      showNotice('Capacity cannot be lower than the current player count');
-      return;
-    }
+    if (eventSaving || !selectedEvent) return;
+    eventEditorError = '';
     eventSaving = true;
     try {
       if (selectedEvent.eventType === 'esports') await updateEsportsEvent(selectedEvent.id, editEvent);
@@ -783,7 +741,7 @@
       showEdit = false;
       showNotice('Event updated');
     } catch (updateError) {
-      showNotice(userFacingError(updateError, 'Could not update this game.'));
+      eventEditorError = userFacingError(updateError, 'Couldn’t save changes. Your edits are still here. Try again.');
     } finally {
       eventSaving = false;
     }
@@ -1341,10 +1299,18 @@
 
 </script>
 
-{#if checkingWorkspace}
-  <div class="auth-loading">Loading Huddl…</div>
-{:else}
+{#snippet gameActions()}
+  <div class="workspace-actions" role="group" aria-label="Game actions">
+    {#if hasActiveChats}<button type="button" class="workspace-chat" aria-label="Open game chats" onclick={chat.open}><Icon name="message" size={20}/></button>{/if}
+    <button type="button" class="workspace-create" data-tour="create-game" aria-label="Create event" onclick={() => startCreate()}><Icon name="plus" size={22} stroke={3}/></button>
+  </div>
+{/snippet}
 <div class="app-shell" hidden={walkthroughOpen} inert={walkthroughOpen}>
+  <div data-workspace-background>
+  <div class="workspace-content" bind:this={workspaceContent}>
+  {#if !hasSelectedEvent && active !== 'home'}
+    <div class="section-game-actions">{@render gameActions()}</div>
+  {/if}
   {#if selectedEvent}
     <EventDetails
       {closeEvent} {selectedEvent} {avatarColorForId} {openPlayerProfile} {isEventHostById}
@@ -1358,7 +1324,19 @@
       {navigate} {sports} {esportsGames} {focusFormControl} {skillLevels} {eventsLoadError}
       {eventsLoading} {refreshEvents} {eventList} {openEvent} {openPlayerProfile}
       {applyDiscoveryFilters} {loadMoreEvents} {loadingMoreEvents} hasMoreEvents={Boolean(discoveryCursor)}
-    />
+      headerActions={gameActions} createGame={() => startCreate()}>
+      {#snippet firstRun()}
+        {#if showTourOffer}
+          <section class="first-run" aria-label="New to Huddl?">
+            <strong>Welcome to Huddl</strong>
+            <div>
+              <button type="button" onclick={walkthrough.replay}>Take the tour</button>
+              <button type="button" onclick={async () => { showTourOffer = false; walkthrough.dismissOffer(); await tick(); const heading = document.querySelector('[data-workspace-background] [data-discovery-title]'); if (heading instanceof HTMLElement) heading.focus({ preventScroll: true }); }}>Go to Home</button>
+            </div>
+          </section>
+        {/if}
+      {/snippet}
+    </EventDiscovery>
   {:else if active === 'friends'}
     <FriendsScreen
       {avatarColorForId} {session} {userProfile} {navigate} bind:search
@@ -1369,7 +1347,7 @@
       {acceptSearchResult} {filteredFriends} {removeFriend}
     />
   {:else if active === 'stats'}
-    <StatsScreen {statsLoadError} {stats} {statsLoading} {refreshStats} />
+    <StatsScreen {statsLoadError} {stats} {statsLoading} {refreshStats} findGames={() => navigate('home')} />
   {:else}
     <ProfileScreen
       {avatarColorForId} {session} {userProfile} {openProfileEditor} {openSportsEditor}
@@ -1378,12 +1356,10 @@
     />
   {/if}
 
-  {#if !hasSelectedEvent && hasActiveChats}
-    <button class="chat-fab" transition:scale={{ duration: 180, start: 0.82 }} aria-label="Open game chats" onclick={chat.open}><Icon name="message" size={25}/></button>
-  {/if}
-  {#if !hasSelectedEvent}<button class="create" transition:scale={{ duration: 180, start: 0.82 }} aria-label="Create event" onclick={() => startCreate()}><Icon name="plus" size={29} stroke={3}/></button>{/if}
-
+  <footer class="site-footer">built and maintained by Sanjay Shashibushan</footer>
+  </div>
   <BottomNav {active} onNavigate={navigate}/>
+  </div>
 
   {#if showNotifications}
     <NotificationsSheet
@@ -1429,11 +1405,14 @@
   {#if showCreate || showEdit}
     <EventEditor
       bind:showCreate bind:showEdit {focusFormControl} {sports} bind:editEvent bind:newEvent
-      {esportsGames} {skillLevels} {eventSaving} {creatingEvent} {saveEdit} {create}
+      {esportsGames} {skillLevels} {eventSaving} {creatingEvent} {saveEdit} {create} editorError={eventEditorError}
+      minimumCapacity={showEdit ? Math.max(2, selectedEvent?.members ?? 0) : 2}
+      existingCapacity={showEdit ? selectedEvent?.capacity ?? 0 : 0}
     />
   {/if}
-  <footer class="site-footer">built and maintained by Sanjay Shashibushan</footer>
-  {#if notice}<div class="toast" role="status" in:fly={{ y: 24, duration: 360, opacity: 0, easing: backOut }} out:fly={{ y: 28, duration: 220, opacity: 0, easing: cubicIn }}>{notice}</div>{/if}
+  <div role="status" aria-atomic="true">
+    {#if notice}<div class="toast" in:fly={{ y: 24, duration: 360, opacity: 0, easing: backOut }} out:fly={{ y: 28, duration: 220, opacity: 0, easing: cubicIn }}>{notice}</div>{/if}
+  </div>
 </div>
 <Walkthrough tour={walkthrough}>
   {#snippet children(step, alternate)}
@@ -1442,4 +1421,14 @@
       {friendList} {friendCandidates} {peopleDirectory} />
   {/snippet}
 </Walkthrough>
-{/if}
+
+<style>
+  .first-run{border:2px solid #171717;border-radius:16px;background:#e9e5ff;margin:0 0 16px;padding:10px 12px}
+  .first-run>div{display:flex;flex-wrap:wrap;gap:8px;margin-top:5px}
+  .first-run button{min-height:44px;padding-inline:10px;border:1.5px solid #171717;border-radius:12px;background:white;font:800 12px Quicksand,Arial,sans-serif}
+  .first-run button:first-child{background:#171717;color:white}
+  .section-game-actions{display:flex;justify-content:flex-end;padding:12px 16px 0}
+  .workspace-content{height:calc(100dvh - 104px - env(safe-area-inset-bottom));overflow-y:auto;overscroll-behavior:contain;scroll-padding-block:10px 16px}
+  .workspace-content :global(.screen){min-height:calc(100dvh - 104px - env(safe-area-inset-bottom));padding-bottom:24px}
+  .workspace-content .site-footer{padding:16px}
+</style>

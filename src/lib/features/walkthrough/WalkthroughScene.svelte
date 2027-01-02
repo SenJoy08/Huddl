@@ -93,11 +93,17 @@
       discoveryFilters={filters} eventList={recentEvents.length ? recentEvents : [sample]}
       unreadNotifications={notifications.length} eventsLoadError="" eventsLoading={false}
       openNotifications={noop} navigate={noop} focusFormControl={noop} refreshEvents={noop}
-      openEvent={noop} openPlayerProfile={noop} />
+      openEvent={noop} openPlayerProfile={noop}>
+      {#snippet headerActions()}
+        {#if step.id !== 'filters' || !alternate}
+          <div class="workspace-actions" role="group" aria-label="Game actions">
+            <button type="button" class="workspace-create" data-tour="create-game" aria-label="Create event"><Icon name="plus" size={22} stroke={3}/></button>
+          </div>
+        {/if}
+      {/snippet}
+    </EventDiscovery>
   {/if}
-
   {#if step.id !== 'filters' || !alternate}
-    <button type="button" class="create" data-tour="create-game" aria-label="Create event"><Icon name="plus" size={29} stroke={3}/></button>
     <BottomNav active={step.screen} onNavigate={noop} />
   {/if}
   {#if step.id === 'create' && alternate}

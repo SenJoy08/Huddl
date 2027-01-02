@@ -32,9 +32,13 @@ export function bindWalkthrough(state, { accountId, storage, onOpen, onClose }) 
     onOpen();
   }
 
-  function launchPending() {
-    if (!pending.delete(accountId)) return;
-    if (!readOutcome(storage, accountId)) replay();
+  function offerPending() {
+    if (!pending.delete(accountId) || readOutcome(storage, accountId)) return false;
+    return true;
+  }
+
+  function dismissOffer() {
+    remember('skipped');
   }
 
   /** @param {number} offset */
@@ -55,13 +59,15 @@ export function bindWalkthrough(state, { accountId, storage, onOpen, onClose }) 
     if (outcome === 'completed' && state.index !== WALKTHROUGH_STEPS.length - 1) return;
     state.index = -1;
     state.alternate = false;
-    try {
-      storage().setItem(outcomeKey(accountId), outcome);
-    } catch {
-      // The tour is usable even when the browser blocks persistence.
-    }
+    remember(outcome);
     onClose(outcome);
   }
 
-  return { state, launchPending, replay, move, explore, close };
+  /** @param {'completed'|'skipped'} outcome */
+  function remember(outcome) {
+    try { storage().setItem(outcomeKey(accountId), outcome); }
+    catch { /* The tour remains available when storage is blocked. */ }
+  }
+
+  return { state, offerPending, dismissOffer, replay, move, explore, close };
 }

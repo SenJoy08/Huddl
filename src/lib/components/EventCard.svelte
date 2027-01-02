@@ -56,6 +56,7 @@
 </article>
 
 <style>
+  .card .host-link{min-height:44px}
   .card{width:100%;text-align:left;border:2px solid #171717;border-radius:24px;padding:17px;background:#fff;box-shadow:-6px 7px 0 #a1a2a4;display:block;color:#171717;transition:transform .15s;overflow:hidden}.card:active{transform:translate(-2px,2px);box-shadow:-4px 5px 0 #a1a2a4}.card.blue{background:#eef6ff}.card.peach{background:#fff0e7}.card.lavender{background:#f2efff}.card.mint{background:#e9f8f0}
   .card{background:var(--sport-pastel,#fff)}.card.esports{background:#f8dfe3}
   .card.esports .topline span:first-child{background:#f8dfe3;color:#a94d55}

@@ -53,8 +53,15 @@ try {
     });
 
     phase = width + ' login';
+    if (width === 430) {
+      await page.goto(new URL('/reset-password',app).href,{waitUntil:'networkidle'});
+      await page.getByRole('button',{name:'Request a new reset link'}).click();
+      await page.getByRole('heading',{name:'Request a reset link'}).waitFor();
+      assert.ok(await page.getByLabel('Email',{exact:true}).evaluate(element=>element===document.activeElement));
+      assert.equal(await page.locator('input[type=password]').count(),0);
+    }
     await page.goto(new URL('/login',app).href,{waitUntil:'networkidle'});
-    await page.getByText('Existing email and password accounts',{exact:true}).click();
+    await page.getByText('Sign in with email',{exact:true}).click();
     await page.locator('input[type=email]').fill(email);
     await page.locator('input[type=password]').fill(password);
     await page.getByRole('button',{name:'Log in',exact:true}).click();
@@ -64,14 +71,18 @@ try {
     let preservedQuery;
     if (width === 320) {
       await page.waitForURL('**/onboarding');
-      assert.deepEqual(await page.getByRole('heading').allTextContents(), ['What do you play?']);
+      assert.deepEqual(await page.getByRole('heading').allTextContents(), ['Choose your sports']);
       const sport = page.getByRole('button',{name:'Football',exact:true});
       await sport.click();
       assert.equal(await sport.getAttribute('aria-pressed'),'true');
-      const skill = page.getByRole('group',{name:'Football skill level'}).getByRole('button',{name:'Beginner'});
-      await skill.click();
-      assert.equal(await skill.getAttribute('aria-pressed'),'true');
-      await page.getByRole('button',{name:'Finish setup'}).click();
+      const skill = page.getByRole('combobox',{name:'Football skill level'});
+      await skill.selectOption('Beginner');
+      assert.equal(await skill.inputValue(),'Beginner');
+      assert.equal(await page.getByRole('button',{name:'Start with Football'}).count(),0);
+      await page.getByRole('button',{name:'Find games'}).click();
+      await workspace.getByRole('heading',{name:'Find your next game.'}).waitFor();
+      assert.equal(await dialog.count(),0,'The tour must be optional on first launch');
+      await page.getByRole('button',{name:'Take the tour',exact:true}).click();
       await step('welcome').waitFor();
       duringTour = true;
     } else {
@@ -194,11 +205,13 @@ try {
     }
     await dialog.waitFor({state:'hidden'});
     await workspace.getByRole('heading',{name:'Find your next game.'}).waitFor();
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth));
+    if (width === 320) await page.screenshot({path:`${screenshots}/home-review-320.png`,animations:'disabled'});
     if (preservedQuery) assert.equal(await workspace.getByRole('textbox',{name:'Search games'}).inputValue(),preservedQuery);
     assert.equal(await page.evaluate(key=>localStorage.getItem(key),outcomeKey),'completed');
     assert.deepEqual(mutations,[]);
+    duringTour = false;
     if (width === 360) {
-      duringTour = false;
       phase = '360 notifications keyboard';
       const trigger = workspace.getByRole('button', {name:'Notifications',exact:true});
       await trigger.focus();
@@ -216,6 +229,39 @@ try {
       await workspace.getByRole('button', {name:'Friends',exact:true}).click();
       await workspace.getByRole('textbox', {name:'Search people'}).fill(searchName);
       await workspace.getByRole('button', {name:new RegExp(searchName)}).waitFor();
+    }
+    if (width === 390) {
+      phase = '390 event editor short viewport';
+      await page.setViewportSize({width,height:485});
+      const create = workspace.getByRole('button',{name:'Create event',exact:true});
+      await create.click();
+      const editor = page.getByRole('dialog',{name:'Create event',exact:true});
+      await editor.getByRole('button',{name:'Create event',exact:true}).click();
+      await editor.getByText('Enter a game title.',{exact:true}).waitFor();
+      assert.ok(await editor.getByLabel('Title',{exact:true}).evaluate(element=>element===document.activeElement));
+      const location = editor.getByLabel('Location',{exact:true});
+      await location.scrollIntoViewIfNeeded();
+      assert.ok(await location.evaluate(element=>element.getBoundingClientRect().bottom <=
+        element.closest('[role="dialog"]').querySelector('.sheet-footer').getBoundingClientRect().top));
+      assert.ok(await workspace.locator('[data-workspace-background]').evaluate(el=>el.inert));
+      await page.screenshot({path:`${screenshots}/editor-review-390.png`,animations:'disabled'});
+      await page.keyboard.press('Escape');
+      await editor.waitFor({state:'hidden'});
+      await page.waitForFunction(()=>document.activeElement?.getAttribute('aria-label') === 'Create event');
+      assert.equal(await workspace.getByText('Enter a game title.',{exact:true}).count(),0);
+
+      phase = '390 discovery request error';
+      await page.route('**/rpc/get_discoverable_events_page',async route => {
+        await route.fulfill({status:503,json:{message:'Synthetic discovery outage'}});
+      });
+      await page.reload();
+      await workspace.getByText('Couldn’t load games',{exact:true}).waitFor();
+      assert.equal(await workspace.getByText('No games right now',{exact:true}).count(),0);
+      const retry = workspace.getByRole('button',{name:'Try again',exact:true});
+      await retry.scrollIntoViewIfNeeded();
+      assert.ok(await retry.evaluate(element=>element.getBoundingClientRect().bottom <=
+        document.querySelector('.app-shell nav').getBoundingClientRect().top));
+      await page.screenshot({path:`${screenshots}/discovery-error-review-390.png`,animations:'disabled'});
     }
     assert.deepEqual(pageErrors,[]);
     console.log(`${width}px passed all ${WALKTHROUGH_STEPS.length} steps, preview interactions and zero write attempts.`);

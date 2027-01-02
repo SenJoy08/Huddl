@@ -29,7 +29,7 @@ async function account() {
 
 async function login(page, user) {
   await page.goto(new URL('/login',app).href,{waitUntil:'networkidle'});
-  await page.getByText('Existing email and password accounts',{exact:true}).click();
+  await page.getByText('Sign in with email',{exact:true}).click();
   await page.locator('input[type=email]').fill(user.email);
   await page.locator('input[type=password]').fill(user.password);
   await page.getByRole('button',{name:'Log in',exact:true}).click();
@@ -41,9 +41,10 @@ try {
   const offline = await browser.newContext({viewport:{width:320,height:700},hasTouch:true});
   const device = await offline.newPage();
   await device.goto(new URL('/tournaments',app).href);
-  await device.getByRole('button',{name:'Create on this device'}).click();
+  await device.getByRole('button',{name:'Create a local bracket'}).click();
   await device.getByRole('heading',{name:'Create a bracket'}).waitFor();
   await offline.setOffline(true);
+  await device.getByText('You’re offline. Brackets saved on this device still work.',{exact:true}).waitFor();
   await device.getByLabel('Entrant type').selectOption('Teams');
   const names = ['Blue Aces','Baseline','Side Spin','Drop Shots'];
   for (const [index,name] of names.entries()) await device.getByLabel('Team ' + (index+1),{exact:true}).fill(name);

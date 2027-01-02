@@ -15,3 +15,17 @@ export function eventStartTimestamp(event) {
   const timestamp = date.getTime();
   return Number.isNaN(timestamp) ? Number.MAX_SAFE_INTEGER : timestamp;
 }
+
+/** @param {string} dateValue @param {string} timeValue */
+export function isFutureLocalDateTime(dateValue, timeValue) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateValue) || !/^\d{2}:\d{2}$/.test(timeValue)) return false;
+  const [year, month, day] = dateValue.split('-').map(Number);
+  const [hours, minutes] = timeValue.split(':').map(Number);
+  const parsed = new Date(year, month - 1, day, hours, minutes, 0, 0);
+  const exactDateTime = parsed.getFullYear() === year
+    && parsed.getMonth() === month - 1
+    && parsed.getDate() === day
+    && parsed.getHours() === hours
+    && parsed.getMinutes() === minutes;
+  return exactDateTime && parsed.getTime() > Date.now();
+}

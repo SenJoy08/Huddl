@@ -1,5 +1,5 @@
 <script>
-  import { onMount } from 'svelte';
+  import { onMount, tick } from 'svelte';
   import { page } from '$app/state';
   import { getSession } from '#lib/auth/session.js';
   import { loadHostedTournaments, loadHostedTournament, recordHostedResult, setHostPlaying, startHostedTournament } from '#lib/data/tournaments.js';
@@ -26,12 +26,16 @@
   let loadingBracket = $state(false);
   let busy = $state(false);
   let error = $state('');
+  let resultStatus = $state('');
+  let online = $state(true);
+  let attempted = $state(false);
   let storageNotice = $state('');
   let version = 0;
 
   onMount(() => {
     try { local = loadLocalTournaments(); } catch { storageNotice = 'This browser could not load your saved brackets.'; }
     deviceReady = true;
+    online = navigator.onLine;
     void (async () => {
       try {
         userId = (await getSession())?.user.id ?? '';
@@ -41,7 +45,7 @@
   });
 
   $effect(() => {
-    if (loadingUser || eventId || !userId) return;
+    if (loadingUser || eventId || !userId || !online) return;
     error = '';
     let active = true;
     void loadHostedTournaments().then(items => { if (active) hosted = items; }, () => {
@@ -68,12 +72,12 @@
 
   $effect(() => {
     const id = eventId;
-    if (loadingUser || !id || !userId) return;
+    if (loadingUser || !id || !userId || !online) return;
     error = '';
     shared = null;
     void refresh(id, false);
     const timer = window.setInterval(() => {
-      if (!busy && !loadingBracket && shared?.id === id && document.visibilityState === 'visible') void refresh(id, true);
+      if (navigator.onLine && !busy && !loadingBracket && shared?.id === id && document.visibilityState === 'visible') void refresh(id, true);
     }, 5000);
     return () => {
       version++;
@@ -98,14 +102,23 @@
   }
 
   /** @param {SubmitEvent} event */
-  function generate(event) {
+  async function generate(event) {
     event.preventDefault();
     error = '';
+    attempted = true;
+    const incomplete = names.findIndex(name => !name.trim());
+    if (incomplete !== -1) {
+      await tick();
+      document.getElementById('entrant-' + incomplete)?.focus();
+      return;
+    }
     try {
       const tournament = createLocalTournament(names, entrantType);
       save(tournament);
       selected = tournament.id;
       creating = false;
+      await tick();
+      document.getElementById('tournament-heading')?.focus({ preventScroll: true });
     } catch (issue) {
       error = issue instanceof Error ? issue.message : 'Could not generate a bracket.';
     }
@@ -115,6 +128,7 @@
   async function recordLocal(match, winner, score) {
     if (!localTournament) return false;
     error = '';
+    resultStatus = '';
     try {
       let latest = localTournament;
       try { latest = loadLocalTournaments().find(item => item.id === selected) ?? latest; } catch { /* Keep the in-memory bracket usable. */ }
@@ -125,6 +139,7 @@
       }
       const matches = setBracketResult(latest.matches, match.round, match.slot, winner, score);
       save({...latest, matches, state: matches.at(-1)?.winner ? 'completed' : 'in_progress'});
+      resultStatus = matches.at(-1)?.winner ? 'Tournament complete. Result saved.' : 'Result saved. Winner advanced.';
       return true;
     } catch (issue) {
       error = issue instanceof Error ? issue.message : 'Could not save the result.';
@@ -139,9 +154,11 @@
     version++;
     busy = true;
     error = '';
+    resultStatus = '';
     try {
       await action();
       await refresh(id, false);
+      resultStatus = 'Tournament updated.';
       return true;
     } catch (issue) {
       error = issue && typeof issue === 'object' && 'message' in issue ? String(issue.message) : 'Could not save the tournament.';
@@ -151,7 +168,9 @@
 
   function beginLocal() {
     error = '';
+    resultStatus = '';
     names = ['', '', '', ''];
+    attempted = false;
     creating = true;
   }
 
@@ -162,21 +181,24 @@
   }
 </script>
 
+<svelte:window ononline={() => online = true} onoffline={() => online = false} />
 <svelte:head><title>Tournaments · Huddl</title></svelte:head>
 
 <main>
   <header>
-    {#if creating || localTournament}<button class="back" type="button" aria-label="Back to tournaments" onclick={() => { creating = false; selected = ''; error = ''; }}>‹</button>
+    {#if creating || localTournament}<button class="back" type="button" aria-label="Back to tournaments" onclick={() => { creating = false; selected = ''; error = ''; resultStatus = ''; }}>‹</button>
     {:else}<a class="back" href={eventId ? '/tournaments' : '/'} aria-label={eventId ? 'Back to tournaments' : 'Back to Huddl'}>‹</a>{/if}
     <span>HUDDL</span>
   </header>
+
+  {#if !online}<p class="badge" role="status">{eventId ? 'You’re offline. Reconnect to update hosted brackets.' : 'You’re offline. Brackets saved on this device still work.'}</p>{/if}
 
   {#if eventId}
     <h1>{shared?.title ?? 'Tournament'}</h1>
     {#if !shared}
       {#if loadingUser || loadingBracket}<p role="status">Loading bracket…</p>
       {:else if !userId}<a class="button" href="/login">Log in to view your tournament</a>
-      {:else}<button type="button" onclick={() => { error = ''; void refresh(eventId, false); }}>Retry</button>{/if}
+      {:else}<button type="button" disabled={!online} onclick={() => { error = ''; void refresh(eventId, false); }}>Retry</button>{/if}
     {:else}
       <p class="badge">{status(shared.state)}</p>
       {#if shared.state === 'registration'}
@@ -186,23 +208,23 @@
             <ul>{#each shared.players as player (player.id)}<li>{player.name}</li>{/each}</ul>
           {:else}<p>No confirmed players yet.</p>{/if}
           {#if shared.is_host}
-            <button type="button" role="switch" aria-checked={shared.host_plays} disabled={busy}
+            <button type="button" role="switch" aria-checked={shared.host_plays} disabled={busy || !online}
               onclick={() => mutate(() => setHostPlaying(eventId, !shared?.host_plays))}>I’m playing</button>
             <p>Starting the draw closes registration.</p>
-            <button class="primary" type="button" disabled={busy || shared.players.length < 2}
+            <button class="primary" type="button" disabled={busy || !online || shared.players.length < 2}
               onclick={() => mutate(() => startHostedTournament(eventId))}>Start tournament</button>
           {:else}<p>Matchups appear when the host starts the tournament.</p>{/if}
         </section>
       {:else}
         {#key shared.id}
-          <TournamentBracket tournament={shared} viewerId={userId} canRecord={shared.is_host && shared.state !== 'cancelled'} {busy}
+          <TournamentBracket tournament={shared} viewerId={userId} canRecord={online && shared.is_host && shared.state !== 'cancelled'} {busy}
             record={(match, winner, score) => mutate(() => recordHostedResult(eventId, match, winner, score))} />
         {/key}
       {/if}
     {/if}
   {:else if creating}
     <h1>Create a bracket</h1>
-    <form class="card" onsubmit={generate}>
+    <form class="card" onsubmit={generate} novalidate>
       <div class="two">
         <label>Entrant type<select bind:value={entrantType}><option>Players</option><option>Teams</option></select></label>
         <div class="field"><span>{entrantType}</span><div class="counter">
@@ -212,24 +234,28 @@
         </div></div>
       </div>
       {#each names as _, index (index)}
-        <label>{entrantType === 'Teams' ? 'Team' : 'Player'} {index + 1}
-          <input bind:value={names[index]} required maxlength="60" autocomplete="off" />
-        </label>
+        <label for={'entrant-' + index}>{entrantType === 'Teams' ? 'Team' : 'Player'} {index + 1}</label>
+        <input id={'entrant-' + index} bind:value={names[index]} required maxlength="60" autocomplete="off"
+          aria-invalid={attempted && !names[index].trim()} aria-describedby={attempted && !names[index].trim() ? 'entrant-error-' + index : undefined} />
+        {#if attempted && !names[index].trim()}<p class="error" id={'entrant-error-' + index}>Enter a name.</p>{/if}
       {/each}
       <p>Single elimination. Matchups are shuffled once.</p>
       <button class="primary" type="submit">Generate bracket</button>
     </form>
   {:else if localTournament}
-    <h1>{localTournament.title}</h1>
+    <h1 id="tournament-heading" tabindex="-1">{localTournament.title}</h1>
     <p class="badge">On this device</p>
     {#key localTournament.id}<TournamentBracket tournament={localTournament} canRecord record={recordLocal} />{/key}
   {:else}
     <h1>Tournaments</h1>
     <div class="two">
-      <button class="primary" type="button" disabled={!deviceReady} onclick={beginLocal}>Create on this device</button>
-      {#if loadingUser}<button type="button" disabled>Host on Huddl</button>
+      <button class="primary" type="button" disabled={!deviceReady} onclick={beginLocal}>Create a local bracket</button>
+      {#if !online || loadingUser}<button type="button" disabled>Host on Huddl</button>
       {:else}<a class="button" href={userId ? '/?create=tournament' : '/login'}>Host on Huddl</a>{/if}
     </div>
+    {#if !local.length && !hosted.length}
+      <p>Local brackets save in this browser. Hosted brackets are shared with confirmed players on Huddl.</p>
+    {/if}
     {#if loadingUser}<p role="status">Loading your tournaments…</p>{/if}
     {#if hosted.length}
       <h2>Hosted and joined</h2>
@@ -248,6 +274,7 @@
       {/each}
     {/if}
   {/if}
+  <div class="saved-status" role="status">{resultStatus}</div>
   {#if error}<p class="error" role="alert">{error}</p>{/if}
   {#if storageNotice}<p role="status">{storageNotice}</p>{/if}
 </main>
@@ -261,6 +288,8 @@
   h2{font:900 17px Nunito,Arial,sans-serif}
   p,.entry span{color:#595561}
   .error{color:#9e302f}
+  .saved-status:empty{position:absolute}
+  input[aria-invalid="true"]{border-color:#9e302f}
   .two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
   .card{display:grid;gap:8px;padding:12px;border:2px solid #171717;border-radius:16px;background:white;box-shadow:-3px 4px #d7d5da}
   label,.field{display:grid;gap:4px;min-width:0;font-weight:850}

@@ -1,4 +1,5 @@
 <script>
+  import { tick } from 'svelte';
   /** @typedef {import('./bracket.js').Match} Match */
   /** @typedef {import('./bracket.js').Tournament} Tournament */
   /** @type {{tournament:Tournament, viewerId?:string, canRecord?:boolean, busy?:boolean, record?:(match:Match, winner:string, score:string)=>Promise<boolean>}} */
@@ -17,17 +18,26 @@
   const label = (/** @type {string|null} */ id) => id === viewerId ? 'You' : id ? names.get(id) ?? 'Former player' : 'Awaiting winner';
 
   /** @param {Match} match */
-  function edit(match) {
+  async function edit(match) {
     editing = match.round + '-' + match.slot;
     winner = match.winner ?? '';
     score = match.score ?? '';
     expected = match;
+    await tick();
+    document.getElementById(fieldId + '-winner')?.focus();
+  }
+
+  async function closeEditor() {
+    const key = editing;
+    editing = '';
+    await tick();
+    document.getElementById(fieldId + '-match-' + key)?.focus({ preventScroll: true });
   }
 
   /** @param {SubmitEvent} event */
   async function submit(event) {
     event.preventDefault();
-    if (expected && winner && await record?.(expected, winner, score)) editing = '';
+    if (expected && winner && await record?.(expected, winner, score)) await closeEditor();
   }
 </script>
 
@@ -64,12 +74,12 @@
                 <label for={fieldId + '-score'}>Score (optional)</label>
                 <input id={fieldId + '-score'} bind:value={score} maxlength="80" placeholder="e.g. 6–4, 6–3" />
                 <div class="actions">
-                  <button type="button" disabled={busy} onclick={() => editing = ''}>Cancel</button>
+                  <button type="button" disabled={busy} onclick={closeEditor}>Cancel</button>
                   <button type="submit" disabled={busy || !winner}>Save result</button>
                 </div>
               </form>
             {:else}
-              <button type="button" disabled={busy} onclick={() => edit(match)}>{match.winner ? 'Edit result' : 'Record result'}</button>
+              <button id={fieldId + '-match-' + key} type="button" disabled={busy} onclick={() => edit(match)}>{match.winner ? 'Edit result' : 'Record result'}</button>
             {/if}
           {/if}
         </div>

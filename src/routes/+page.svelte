@@ -85,7 +85,11 @@
 <svelte:head><title>Huddl</title><meta name="description" content="Find people to play with." /></svelte:head>
 
 {#if checkingAuth}
-  <div class="auth-loading">Loading Huddl…</div>
+  <main class="workspace-loading" aria-busy="true">
+    <h1>Huddl</h1>
+    <p role="status">Opening your games…</p>
+    <div class="loading-preview" aria-hidden="true"><span></span><span></span></div>
+  </main>
 {:else if session}
   {#key session.id}
     <HuddlWorkspace {session} {initialProfile} {profileError} {tournamentRequested} />
@@ -93,3 +97,11 @@
 {:else}
   <div class="auth-loading">Redirecting to login…</div>
 {/if}
+
+<style>
+  .workspace-loading{width:min(100%,430px);min-height:100dvh;margin:auto;padding:24px 16px;background:#fbfbfb;color:#171717}
+  h1{margin:0;font:900 28px Nunito,Arial,sans-serif}
+  .workspace-loading p{color:#595959}
+  .loading-preview{display:grid;gap:12px}
+  .loading-preview span{height:106px;border:2px solid #171717;border-radius:20px;background:#efedf4}
+</style>
