@@ -39,7 +39,7 @@
   <section class="panel profile-sports-panel">
     <div class="panel-head" data-tour="profile-sports">
       <div class="profile-section-title"><h2>Your sports</h2><span>{userProfile.sports.length} selected</span></div>
-      <button class="tiny" onclick={openSportsEditor}>Edit</button>
+      <button class="tiny" aria-label="Edit sports" onclick={openSportsEditor}>Edit sports</button>
     </div>
     {#if userProfile.sports.length === 0}
       <div class="state-message profile-inline-state">No sports selected yet.</div>
@@ -75,7 +75,7 @@
         <Icon name="chevron" size={18}/>
       </button>
       <button onclick={openNotificationSettings}>
-        <span class="setting-leading"><span class="setting-icon preferences"><Icon name="settings" size={17}/></span><span><strong>Preferences</strong><small>Choose what Huddl can notify you about</small></span></span>
+        <span class="setting-leading"><span class="setting-icon preferences"><Icon name="settings" size={17}/></span><span><strong>Preferences</strong><small>Notifications and contact privacy</small></span></span>
         <Icon name="chevron" size={18}/>
       </button>
       <button onclick={openNotifications}>

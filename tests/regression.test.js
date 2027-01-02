@@ -54,13 +54,13 @@ test('global button text follows its declared foreground color', async () => {
   assert.doesNotMatch(page, /button\{?-webkit-text-fill-color:#171717/);
 });
 
-test('private join requests show a disabled Requested state for the requester', async () => {
+test('private join requests show a persistent status for the requester', async () => {
   const events = await readFile(new URL('../src/lib/data/events.js', import.meta.url), 'utf8');
   const page = await readFeatureSources(["events/EventDetails.svelte", "workspace.css"]);
   assert.ok(events.includes('hasRequested: pendingRequests.some('));
   assert.ok(events.includes('(request) => request.user_id === userId)'));
   assert.ok(page.includes("selectedEvent.visibility === 'Private' && selectedEvent.hasRequested"));
-  assert.ok(page.includes('class="primary request-pending-button" disabled>Requested</button>'));
+  assert.ok(page.includes('role="status"><strong>Waiting for host approval</strong>'));
   assert.ok(page.includes('.primary.request-pending-button{background:#e6e6e6'));
 });
 
@@ -210,7 +210,8 @@ test('old signup redirects to sign-in and legacy recovery feedback is announced'
   const signup = await readFile(new URL('../src/routes/signup/+page.server.js', import.meta.url), 'utf8');
   const login = await readFile(new URL('../src/routes/login/+page.svelte', import.meta.url), 'utf8');
   assert.match(signup, /redirect\(307, '\/login'\)/);
-  assert.match(login, /<details class="legacy">[\s\S]*?Forgot password\?/);
+  assert.match(login, /<details class="legacy">[\s\S]*?\{@render emailForm\(\)\}/);
+  assert.match(login, /Forgot password\?/);
   assert.match(login, /<p class="notice" role="status">\{notice\}<\/p>/);
 });
 

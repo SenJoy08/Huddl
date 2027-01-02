@@ -7,7 +7,8 @@
     statsLoadError,
     stats,
     statsLoading,
-    refreshStats
+    refreshStats,
+    findGames = undefined
   } = $props();
 </script>
 
@@ -20,14 +21,20 @@
       <button type="button" class="tiny" disabled={statsLoading} onclick={() => refreshStats()}>{statsLoading ? 'Retrying…' : 'Try again'}</button>
     </div>
   {:else if statsLoading && stats.games === 0}
-    <div class="state-message load-state"><strong>Loading your stats…</strong><span>Pulling your completed games and ratings.</span></div>
+    <div class="state-message load-state" role="status"><strong>Loading your stats…</strong></div>
+  {:else if stats.games === 0}
+    <section class="panel stats-empty">
+      <h2>No completed games yet</h2>
+      <p>Completed games, ratings, and recorded attendance will appear here.</p>
+      {#if findGames}<button type="button" class="tiny" onclick={findGames}>Find a game</button>{/if}
+    </section>
   {:else}
     <section class="stats-hero">
       <div class="stats-hero-top">
         <div>
           <p class="eyebrow">HUDDL SCORECARD</p>
-          <strong>{stats.rating === null ? '—' : stats.rating.toFixed(1)}</strong>
-          <span>Average rating · {stats.ratingCount} ratings</span>
+          <strong class:no-value={stats.rating === null}>{stats.rating === null ? 'No ratings yet' : stats.rating.toFixed(1)}</strong>
+          {#if stats.rating !== null}<span>Average rating · {stats.ratingCount} {stats.ratingCount === 1 ? 'rating' : 'ratings'}</span>{/if}
         </div>
         <div class="stats-hero-badge">
           <Icon name="star" size={19}/>
@@ -36,7 +43,7 @@
       </div>
       <div class="stats-hero-meta">
         <div><strong>{stats.hosted}</strong><span>Hosted</span></div>
-        <div><strong>{stats.attendance === null ? '—' : `${stats.attendance}%`}</strong><span>Attendance</span></div>
+        <div><strong class:no-value={stats.attendance === null}>{stats.attendance === null ? 'Not recorded' : `${stats.attendance}%`}</strong><span>Attendance</span></div>
       </div>
     </section>
     <section class="panel stats-sport-panel">
@@ -60,3 +67,10 @@
     {/if}
   {/if}
 </main>
+
+<style>
+  .stats-empty{display:grid;justify-items:start;gap:8px}
+  .stats-empty h2,.stats-empty p{margin:0}
+  .stats-empty p{color:#595959}
+  .stats-hero strong.no-value{font-size:14px;line-height:1.3}
+</style>

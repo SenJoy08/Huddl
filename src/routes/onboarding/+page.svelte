@@ -116,34 +116,36 @@
 
 <svelte:head><title>Set up Huddl</title></svelte:head>
 
-<AuthShell eyebrow="" title="What do you play?" showTaglines={false}>
+<AuthShell eyebrow="" title="Choose your sports" showTaglines={false}>
   <section class="setup" aria-busy={loading || saving}>
     <div class="sport-grid selection-grid">
-      {#each sports as sport}
+      {#each sports as sport (sport)}
+        <div>
         <button class={colorForSport(sport)} class:selected={selected.includes(sport)} type="button" disabled={loading || saving}
           aria-pressed={selected.includes(sport)} onclick={() => toggleSport(sport)}>{sport}<span aria-hidden="true">{selected.includes(sport) ? '✓' : '+'}</span></button>
+        {#if selected.includes(sport)}
+          <label class="sport-skill">
+            <span>Skill level</span>
+            <select aria-label={sport + ' skill level'} value={skills[sport]} disabled={saving}
+              onchange={(event) => skills = { ...skills, [sport]: event.currentTarget.value }}>
+              {#each levels as level}<option value={level}>{level}</option>{/each}
+            </select>
+          </label>
+        {/if}
+        </div>
       {/each}
     </div>
 
-    {#if selected.length}
-      <div class="levels selection-section">
-        {#each selected as sport (sport)}
-          <div class="level-row" role="group" aria-label={sport + ' skill level'}>
-            <strong>{sport} skill level</strong>
-            <div>{#each levels as level}<button class:active={skills[sport] === level} type="button" disabled={saving}
-              aria-pressed={skills[sport] === level} onclick={() => skills = { ...skills, [sport]: level }}>{level}</button>{/each}</div>
-          </div>
-        {/each}
-      </div>
-    {/if}
-
     {#if error}<p class="error" role="alert">{error}</p>{/if}
-    <button class="primary" type="button" disabled={loading || saving} onclick={finish}>{saving ? 'Saving setup…' : 'Finish setup'}</button>
-    <button class="skip" type="button" disabled={loading || saving} onclick={() => { selected = ['Football']; skills = { Football: 'Intermediate' }; finish(); }}>Start with Football</button>
+    <button class="primary" type="button" disabled={loading || saving || selected.length === 0} onclick={finish}>{saving ? 'Saving setup…' : 'Find games'}</button>
+    {#if selected.length === 0}<button class="skip" type="button" disabled={loading || saving} onclick={() => { selected = ['Football']; skills = { Football: 'Intermediate' }; finish(); }}>Start with Football</button>{/if}
     <button class="logout" type="button" disabled={saving} onclick={logout}>Not you? Sign out</button>
   </section>
 </AuthShell>
 
 <style>
-  .setup{margin-top:21px}.sport-grid{display:grid;grid-template-columns:1fr 1fr;gap:9px}.sport-grid button{border:2px solid #171717;border-radius:17px;background:var(--sport-pastel,#fff);padding:13px 12px;display:flex;justify-content:space-between;align-items:center;text-align:left;font:900 12px Quicksand;box-shadow:-3px 4px 0 #ddd}.sport-grid button.selected{background:var(--sport-pastel,#e9e5ff);box-shadow:-3px 4px 0 #a1a2a4}.sport-grid span{font-size:14px}.levels{margin-top:22px}.level-row{padding:11px 0;border-top:1px solid #ddd}.level-row>strong{display:block;font:900 12px Quicksand;margin-bottom:8px}.level-row>div{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}.level-row button{border:1.5px solid #171717;border-radius:11px;background:#fff;padding:8px 4px;font:800 9px Quicksand}.level-row button.active{background:#dcecff}.primary,.skip,.logout{width:100%;border:2px solid #171717;border-radius:17px;padding:13px;font:900 12px Quicksand;margin-top:15px}.primary:disabled,.skip:disabled,.logout:disabled{opacity:.55;cursor:not-allowed}.primary{background:#171717;color:#fff;box-shadow:-4px 5px 0 #a1a2a4}.skip{background:#fff;margin-top:10px}.logout{border:0;background:transparent;color:#888;padding:8px;margin-top:8px}.error{color:#a13d3d;font:800 11px Quicksand;margin:13px 0 0}
+  .sport-grid>div>button{width:100%;min-height:44px}
+  .sport-skill{display:grid;gap:4px;margin:7px 0;color:#595959;font:800 12px Quicksand,Arial,sans-serif}
+  .sport-skill select{width:100%;min-width:0;min-height:44px;border:2px solid #171717;border-radius:13px;background:#fff;padding:4px 6px;color:#171717}
+    .setup{margin-top:21px}.sport-grid{display:grid;grid-template-columns:1fr 1fr;gap:9px}.sport-grid button{border:2px solid #171717;border-radius:17px;background:var(--sport-pastel,#fff);padding:13px 12px;display:flex;justify-content:space-between;align-items:center;text-align:left;font:900 12px Quicksand;box-shadow:-3px 4px 0 #ddd}.sport-grid button.selected{background:var(--sport-pastel,#e9e5ff);box-shadow:-3px 4px 0 #a1a2a4}.sport-grid span{font-size:14px}.primary,.skip,.logout{width:100%;border:2px solid #171717;border-radius:17px;padding:13px;font:900 12px Quicksand;margin-top:15px}.primary:disabled,.skip:disabled,.logout:disabled{opacity:.55;cursor:not-allowed}.primary{background:#171717;color:#fff;box-shadow:-4px 5px 0 #a1a2a4}.skip{background:#fff;margin-top:10px}.logout{border:0;background:transparent;color:#595959;min-height:44px;padding:8px;margin-top:8px}.error{color:#a13d3d;font:800 11px Quicksand;margin:13px 0 0}
 </style>

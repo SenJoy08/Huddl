@@ -15,7 +15,7 @@
 </script>
 
 <Sheet label="Notifications" closeLabel="Close notifications" onClose={() => showNotifications = false} className="notification-sheet">
-  <div class="sheet-head" data-tour="notifications"><div><p class="eyebrow">UPDATES</p><h2>Notifications</h2></div><button class="round" aria-label="Close" onclick={() => showNotifications = false}><Icon name="close" size={20}/></button></div>
+  <div class="sheet-head" data-tour="notifications"><h2>Unread updates</h2><button class="round" aria-label="Close notifications" onclick={() => showNotifications = false}><Icon name="close" size={20}/></button></div>
   {#if notificationsLoadError && notifications.length === 0}
     <div class="state-message load-state error-state">
       <strong>Couldn’t load notifications</strong>
@@ -25,7 +25,7 @@
   {:else if notificationsLoading}
     <div class="state-message load-state"><strong>Loading notifications…</strong><span>Checking for new updates.</span></div>
   {:else if notifications.length === 0}
-    <div class="state-message">You're all caught up.</div>
+    <div class="state-message" role="status">No unread updates.</div>
   {:else}
     <div class="notification-list">
       {#each notifications as item (item.id)}

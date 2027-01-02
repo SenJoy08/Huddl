@@ -2,7 +2,7 @@
   import { colorForSport } from '#lib/data/sport-colors.js';
   import Sheet from '#lib/features/Sheet.svelte';
   import { tick } from 'svelte';
-  import { toDateValue } from './local-date.js';
+  import { isFutureLocalDateTime, toDateValue } from './local-date.js';
   import Icon from '#lib/components/Icon.svelte';
   import { slide } from 'svelte/transition';
 
@@ -19,9 +19,43 @@
     eventSaving,
     creatingEvent,
     saveEdit,
-    create
+    create,
+    editorError = '',
+    minimumCapacity = 2,
+    existingCapacity = 0
   } = $props();
   let form = $derived(showEdit ? editEvent : newEvent);
+  let attempted = $state(false);
+  const fieldId = $props.id();
+  let busy = $derived(showEdit ? eventSaving : creatingEvent);
+  let capacityLimit = $derived(form.tournament ? 32 : Math.max(30, existingCapacity));
+  const errors = $derived({
+    title: form.title.trim() ? '' : 'Enter a game title.',
+    game: form.eventType === 'esports' && !form.gameId ? 'Choose an esports game.' : '',
+    date: form.dateValue ? '' : 'Choose a date.',
+    time: !form.time ? 'Choose a time.' : form.dateValue && !isFutureLocalDateTime(form.dateValue, form.time) ? 'Choose a date and time in the future.' : '',
+    location: form.location.trim() ? '' : 'Enter a location.',
+    capacity: Number.isInteger(Number(form.capacity)) && Number(form.capacity) >= minimumCapacity && Number(form.capacity) <= capacityLimit
+      ? '' : 'Enter a whole number between ' + minimumCapacity + ' and ' + capacityLimit + '.'
+  });
+  /** @param {keyof typeof errors} field */
+  const invalid = (field) => attempted && Boolean(errors[field]);
+  /** @param {SubmitEvent} event */
+  async function submit(event) {
+    event.preventDefault();
+    if (busy) return;
+    attempted = true;
+    if (Object.values(errors).some(Boolean)) {
+      const editor = event.currentTarget;
+      await tick();
+      const first = editor instanceof HTMLFormElement ? editor.querySelector('[aria-invalid="true"], [data-invalid="true"]') : null;
+      if (first instanceof HTMLElement) first.focus();
+      return;
+    }
+    if (showEdit) await saveEdit();
+    else await create();
+  }
+
 
   /** @typedef {{ title: string, eventType: 'sport' | 'esports', sport: string, gameId: string, platform: string, gameMode: string, dateValue: string, time: string, location: string, capacity: number, skill: string, visibility: string, description: string, tournament?:boolean }} EventForm */
   let calendarOpen = $state(false);
@@ -182,9 +216,15 @@
 
 </script>
 
-<Sheet label={showEdit ? 'Edit event' : 'Create event'} closeLabel="Close event form" onClose={() => { showCreate = false; showEdit = false; }} className="event-editor-sheet">
-  <div class="sheet-head" data-tour="event-editor"><div><p class="eyebrow">{showEdit ? 'EDIT EVENT' : 'NEW EVENT'}</p><h2>{showEdit ? 'Update your game' : 'Create a game'}</h2></div><button class="round" aria-label="Close" onclick={() => { showCreate=false; showEdit=false; }}><Icon name="close" size={20}/></button></div>
-  <div class="form-field"><label for="event-title">Title</label><input id="event-title" maxlength="120" bind:value={form.title} placeholder="e.g. Friday Night Football" onpointerup={focusFormControl} ontouchend={focusFormControl} /></div>
+{#snippet editorFooter()}
+  {#if editorError}<p class="field-error" role="alert">{editorError}</p>{/if}
+  <button class="primary" type="submit" form={fieldId} disabled={busy}>{showEdit ? (eventSaving ? 'Saving…' : 'Save changes') : creatingEvent ? 'Creating…' : form.tournament ? 'Publish tournament' : 'Create event'}</button>
+{/snippet}
+
+<Sheet footer={editorFooter} disabled={busy} label={showEdit ? 'Edit event' : 'Create event'} closeLabel="Close event form" onClose={() => { showCreate = false; showEdit = false; }} className="event-editor-sheet">
+  <div class="sheet-head" data-tour="event-editor"><div><h2>{showEdit ? 'Update your game' : 'Create a game'}</h2></div><button type="button" class="round" disabled={busy} aria-label="Close" onclick={() => { showCreate=false; showEdit=false; }}><Icon name="close" size={20}/></button></div>
+  <form id={fieldId} onsubmit={submit} novalidate>
+  <div class="form-field"><label for="event-title">Title</label><input id="event-title" aria-invalid={invalid('title')} aria-describedby={invalid('title') ? fieldId + '-title-error' : undefined} maxlength="120" bind:value={form.title} placeholder="e.g. Friday Night Football" onpointerup={focusFormControl} ontouchend={focusFormControl} />{#if invalid('title')}<small class="field-error" id={fieldId + '-title-error'}>{errors.title}</small>{/if}</div>
   <div class="form-field selector-field">
     <span class="field-label">Event type</span>
     <button type="button" class="choice-button" disabled={showEdit} onclick={() => { if (!showEdit) { eventTypeOpen = !eventTypeOpen; eventSportOpen = false; eventGameOpen = false; eventSkillOpen = false; visibilityOpen = false; } }}>
@@ -200,7 +240,7 @@
   {#if form.eventType === 'sport'}
     <div class="form-field selector-field"><span class="field-label">Sport</span><button type="button" class="choice-button" onclick={() => { eventSportOpen = !eventSportOpen; eventGameOpen = false; eventTypeOpen = false; eventSkillOpen = false; visibilityOpen = false; }}><span><strong>{form.sport}</strong><small>Choose the sport you are playing</small></span><Icon name="chevron" size={17}/></button>{#if eventSportOpen}<div class="choice-popover sport-popover" transition:slide={{ duration: 170 }}><div class="choice-grid">{#each sports.slice(1) as sport}<button type="button" class="sport-option-color {colorForSport(sport)}" class:selected-choice={form.sport === sport} onclick={() => { if (showEdit) editEvent = { ...form, sport }; else newEvent = { ...form, sport }; eventSportOpen = false; }}><span>{sport}</span><span class="choice-check">{form.sport === sport ? '✓' : ''}</span></button>{/each}</div></div>{/if}</div>
   {:else}
-    <div class="form-field selector-field"><span class="field-label">Game</span><button type="button" class="choice-button" disabled={esportsGames.length === 0} onclick={() => { eventGameOpen = !eventGameOpen; eventSportOpen = false; eventTypeOpen = false; eventSkillOpen = false; visibilityOpen = false; }}><span><strong>{esportsGames.find((game) => game.id === form.gameId)?.name ?? (esportsGames.length ? 'Choose a game' : 'No esports games available')}</strong><small>Choose the esports game you are playing</small></span><Icon name="chevron" size={17}/></button>{#if eventGameOpen}<div class="choice-popover sport-popover" transition:slide={{ duration: 170 }}><div class="choice-grid">{#each esportsGames as game (game.id)}<button type="button" class="esports-game-option" class:selected-choice={form.gameId === game.id} onclick={() => { if (showEdit) editEvent = { ...form, gameId: game.id }; else newEvent = { ...form, gameId: game.id }; eventGameOpen = false; }}><span>{game.name}</span><span class="choice-check">{form.gameId === game.id ? '✓' : ''}</span></button>{/each}</div></div>{/if}</div>
+    <div class="form-field selector-field"><span class="field-label">Game</span><button type="button" class="choice-button" aria-disabled={esportsGames.length === 0} data-invalid={invalid('game') || undefined} aria-describedby={invalid('game') ? fieldId + '-game-error' : undefined} onclick={() => { if (!esportsGames.length) return; eventGameOpen = !eventGameOpen; eventSportOpen = false; eventTypeOpen = false; eventSkillOpen = false; visibilityOpen = false; }}><span><strong>{esportsGames.find((game) => game.id === form.gameId)?.name ?? (esportsGames.length ? 'Choose a game' : 'No esports games available')}</strong><small>Choose the esports game you are playing</small></span><Icon name="chevron" size={17}/></button>{#if eventGameOpen}<div class="choice-popover sport-popover" transition:slide={{ duration: 170 }}><div class="choice-grid">{#each esportsGames as game (game.id)}<button type="button" class="esports-game-option" class:selected-choice={form.gameId === game.id} onclick={() => { if (showEdit) editEvent = { ...form, gameId: game.id }; else newEvent = { ...form, gameId: game.id }; eventGameOpen = false; }}><span>{game.name}</span><span class="choice-check">{form.gameId === game.id ? '✓' : ''}</span></button>{/each}</div></div>{/if}{#if invalid('game')}<small class="field-error" id={fieldId + '-game-error'}>{errors.game}</small>{/if}</div>
     <div class="form-field"><label for="event-platform">Platform</label><input id="event-platform" maxlength="80" bind:value={form.platform} placeholder="PC, console, mobile or cross-platform" onpointerup={focusFormControl} ontouchend={focusFormControl} /></div>
     <div class="two">
       <div class="form-field"><label for="event-mode">Game mode</label><input id="event-mode" maxlength="80" bind:value={form.gameMode} placeholder="e.g. 5v5" onpointerup={focusFormControl} ontouchend={focusFormControl} /></div>
@@ -209,19 +249,21 @@
   <div class="two picker-row">
     <div class="picker-field">
       <span class="picker-label">Date</span>
-      <button type="button" class="picker-button" class:placeholder={!form.dateValue} aria-label={form.dateValue ? `Change date, ${formatDate(form.dateValue)}` : 'Set date'} onclick={() => openCalendar(form)}>
+      <button type="button" class="picker-button" class:placeholder={!form.dateValue} data-invalid={invalid('date') || undefined} aria-describedby={invalid('date') ? fieldId + '-date-error' : undefined} aria-label={form.dateValue ? `Change date, ${formatDate(form.dateValue)}` : 'Set date'} onclick={() => openCalendar(form)}>
         <Icon name="calendar" size={18}/>
         <span class="picker-button-copy"><strong>{form.dateValue ? formatDate(form.dateValue) : 'Set date'}</strong><small>{form.dateValue ? 'Tap to change' : 'Choose a date'}</small></span>
         <Icon name="chevron" size={16}/>
       </button>
+      {#if invalid('date')}<small class="field-error" id={fieldId + '-date-error'}>{errors.date}</small>{/if}
     </div>
     <div class="picker-field">
       <span class="picker-label">Time</span>
-      <button type="button" class="picker-button" class:placeholder={!form.time} aria-label={form.time ? `Change time, ${formatTime(form.time)}` : 'Set time'} onclick={() => openTimeWheel(form)}>
+      <button type="button" class="picker-button" class:placeholder={!form.time} data-invalid={invalid('time') || undefined} aria-describedby={invalid('time') ? fieldId + '-time-error' : undefined} aria-label={form.time ? `Change time, ${formatTime(form.time)}` : 'Set time'} onclick={() => openTimeWheel(form)}>
         <Icon name="clock" size={18}/>
         <span class="picker-button-copy"><strong>{form.time ? formatTime(form.time) : 'Set time'}</strong><small>{form.time ? 'Tap to change' : 'Choose a time'}</small></span>
         <Icon name="chevron" size={16}/>
       </button>
+      {#if invalid('time')}<small class="field-error" id={fieldId + '-time-error'}>{errors.time}</small>{/if}
     </div>
   </div>
 
@@ -277,8 +319,9 @@
       <button type="button" class="wheel-done" onclick={() => timeWheelOpen = false}>Done · {formatTime(form.time || '10:00')}</button>
     </div>
   {/if}
+  <div class="form-field"><label for="event-location">Location</label><input id="event-location" aria-invalid={invalid('location')} aria-describedby={invalid('location') ? fieldId + '-location-error' : undefined} maxlength="200" bind:value={form.location} placeholder="Court, park or arena" onpointerup={focusFormControl} ontouchend={focusFormControl} />{#if invalid('location')}<small class="field-error" id={fieldId + '-location-error'}>{errors.location}</small>{/if}</div>
   <div class="capacity-row">
-    <div class="form-field"><label for="event-capacity">Players</label><input id="event-capacity" type="number" min="2" max={form.tournament ? 32 : 30} bind:value={form.capacity} onpointerup={focusFormControl} ontouchend={focusFormControl} /></div>
+    <div class="form-field"><label for="event-capacity">Players</label><input id="event-capacity" type="number" min={minimumCapacity} max={capacityLimit} aria-invalid={invalid('capacity')} aria-describedby={invalid('capacity') ? fieldId + '-capacity-error' : undefined} bind:value={form.capacity} onpointerup={focusFormControl} ontouchend={focusFormControl} />{#if invalid('capacity')}<small class="field-error" id={fieldId + '-capacity-error'}>{errors.capacity}</small>{/if}</div>
     {#if !showEdit && form.eventType === 'sport'}
       <div class="form-field">
         <span class="field-label">Format</span>
@@ -296,14 +339,19 @@
         onchange={(event) => newEvent = { ...form, hostPlays: event.currentTarget.checked }} /> I’m playing</label>
     </div>
   {/if}
+  <details class="editor-options">
+  <summary>Event options</summary>
   <div class="form-field selector-field"><span class="field-label">Visibility</span><button type="button" class="choice-button" onclick={() => { eventSkillOpen = false; eventSportOpen = false; visibilityOpen = !visibilityOpen; }}><span><strong>{form.visibility}</strong><small>{form.visibility === 'Public' ? 'Anyone can find and join' : 'People request access to join'}</small></span><Icon name="chevron" size={17}/></button>{#if visibilityOpen}<div class="choice-popover visibility-popover" transition:slide={{ duration: 170 }}><div class="choice-list">{#each ['Public','Private'] as visibility}<button type="button" class:selected-choice={form.visibility === visibility} onclick={() => { if (showEdit) editEvent = { ...form, visibility }; else newEvent = { ...form, visibility }; visibilityOpen = false; }}><span class="choice-option-icon">{visibility === 'Public' ? 'P' : 'R'}</span><span class="choice-option-copy"><strong>{visibility}</strong><small>{visibility === 'Public' ? 'Anyone can find and join' : 'Only people you approve can join'}</small></span><span class="choice-check">{form.visibility === visibility ? '✓' : ''}</span></button>{/each}</div></div>{/if}</div>
-  <div class="form-field"><label for="event-location">Location</label><input id="event-location" maxlength="200" bind:value={form.location} placeholder="Court, park or arena" onpointerup={focusFormControl} ontouchend={focusFormControl} /></div>
   <div class="form-field selector-field"><span class="field-label">Skill level</span><button type="button" class="choice-button" onclick={() => { eventSkillOpen = !eventSkillOpen; eventSportOpen = false; eventGameOpen = false; eventTypeOpen = false; visibilityOpen = false; }}><span><strong>{form.skill}</strong><small>Set the level expected for this game</small></span><Icon name="chevron" size={17}/></button>{#if eventSkillOpen}<div class="choice-popover skill-popover" transition:slide={{ duration: 170 }}><div class="choice-list skill-option-list">{#each skillLevels as level}<button type="button" class:selected-choice={form.skill === level} onclick={() => { if (showEdit) editEvent = { ...form, skill: level }; else newEvent = { ...form, skill: level }; eventSkillOpen = false; }}><span class="choice-option-icon">{skillLevels.indexOf(level) + 1}</span><span class="choice-option-copy"><strong>{level}</strong><small>{level === 'Beginner' ? 'New to the sport or game' : level === 'Amateur' ? 'Some experience and basic confidence' : level === 'Intermediate' ? 'Comfortable playing full games' : level === 'Seasoned' ? 'Strong, experienced player' : 'High-level competitive player'}</small></span><span class="choice-check">{form.skill === level ? '✓' : ''}</span></button>{/each}</div></div>{/if}</div>
   <div class="form-field"><label for="event-description">Description</label><textarea id="event-description" maxlength="2000" bind:value={form.description} placeholder="Anything players should know?" rows="3" onpointerup={focusFormControl} ontouchend={focusFormControl}></textarea></div>
-  <button class="primary" disabled={showEdit ? eventSaving : creatingEvent} onclick={showEdit ? saveEdit : create}>{showEdit ? (eventSaving ? 'Saving…' : 'Save changes') : creatingEvent ? 'Creating…' : form.tournament ? 'Publish tournament' : 'Create event'}</button>
+  </details>
+  </form>
 </Sheet>
 
 <style>
+  .field-error{color:#9e302f;font:800 13px Nunito,Arial,sans-serif;margin:4px 0}
+  .editor-options summary{min-height:44px;padding:10px 0;font-weight:900;cursor:pointer}
+  :global(.app-shell .event-editor-sheet .sheet-footer .primary){position:static;margin:0;box-shadow:-3px 4px #a1a2a4}
   .capacity-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,118px),1fr));gap:8px}
   .tournament-switch,.tournament-options{border:2px solid #171717;border-radius:14px;background:#fff;padding:8px 9px}
   .tournament-switch{width:100%;display:flex;justify-content:space-between;align-items:center;gap:5px;min-height:44px;font:800 12px Quicksand,Arial,sans-serif}

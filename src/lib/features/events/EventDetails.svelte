@@ -70,7 +70,7 @@
   {:else if selectedEvent.tournament?.state === 'in_progress'}
     <div class="state-message">The bracket has started. Registration is closed.</div>
   {:else if selectedEvent.visibility === 'Private' && selectedEvent.hasRequested}
-    <div class="join-actions"><button type="button" class="primary request-pending-button" disabled>Requested</button></div>
+    <div class="state-message" role="status"><strong>Waiting for host approval</strong><span>We’ll notify you when the host responds.</span></div>
   {:else if selectedEvent.status === 'full'}
     <div class="state-message">This game is full.</div>
   {:else if eventStartTimestamp(selectedEvent) <= Date.now()}

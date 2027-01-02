@@ -18,17 +18,19 @@ function fixture(accountId, values = new Map()) {
   return { tour, values, draft, filters, get screen() { return screen; } };
 }
 
-test('only a queued account launches automatically and the handoff is one-use', () => {
+test('only a queued account gets an optional one-time tour offer', () => {
   const first = fixture('new');
   const returning = fixture('returning');
   queueFirstWalkthrough('new');
-  returning.tour.launchPending();
+  assert.equal(returning.tour.offerPending(),false);
   assert.equal(returning.tour.state.index,-1);
-  first.tour.launchPending();
-  assert.equal(first.tour.state.index,0);
+  assert.equal(first.tour.offerPending(),true);
+  assert.equal(first.tour.state.index,-1);
+  first.tour.dismissOffer();
+  assert.equal(first.values.get('huddl:walkthrough:v1:new'),'skipped');
   assert.equal(fixture('new').tour.state.index,-1);
   const later = fixture('new');
-  later.tour.launchPending();
+  assert.equal(later.tour.offerPending(),false);
   assert.equal(later.tour.state.index,-1);
 });
 
@@ -43,7 +45,7 @@ test('skip restores the original screen and application state, and replay remain
   assert.deepEqual(user.filters,{sport:'Football'});
   assert.deepEqual([...user.values],[['huddl:walkthrough:v1:skip','skipped']]);
   queueFirstWalkthrough('skip');
-  user.tour.launchPending();
+  user.tour.offerPending();
   assert.equal(user.tour.state.index,-1);
   user.tour.replay();
   assert.equal(user.tour.state.index,0);
@@ -74,7 +76,8 @@ test('another account can launch when localStorage already contains an outcome',
   values.set('huddl:walkthrough:v1:recorded','completed');
   const other = fixture('other',values);
   queueFirstWalkthrough('other');
-  other.tour.launchPending();
+  assert.equal(other.tour.offerPending(),true);
+  other.tour.replay();
   assert.equal(other.tour.state.index,0);
 });
 
@@ -84,7 +87,8 @@ test('storage failures still permit first-time launch and exit', () => {
     accountId:'blocked', storage:()=>{throw new Error('blocked');}, onOpen:()=>{}, onClose:()=>{}
   });
   queueFirstWalkthrough('blocked');
-  tour.launchPending();
+  assert.equal(tour.offerPending(),true);
+  tour.replay();
   assert.equal(state.index,0);
   tour.close('skipped');
   assert.equal(state.index,-1);
